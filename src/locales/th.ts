@@ -628,4 +628,8 @@ export const th: Record<string, string> = {
   'Print or save as PDF': 'พิมพ์หรือบันทึกเป็น PDF',
   'If you also record dividends as income transactions, they appear in both the Income table and the Dividends section. Count them once.':
     'ถ้าคุณบันทึกเงินปันผลเป็นรายการรายรับด้วย จะปรากฏทั้งในตารางรายรับและส่วนเงินปันผล ให้นับเพียงครั้งเดียว',
+  '{count} categories in the file don’t exist yet': 'มี {count} หมวดหมู่ในไฟล์ที่ยังไม่มีในแอป',
+  'Create {count} categories': 'สร้าง {count} หมวดหมู่',
+  'Creating {done}/{total}…': 'กำลังสร้าง {done}/{total}…',
+  'Could not create the categories. Try again.': 'สร้างหมวดหมู่ไม่สำเร็จ ลองอีกครั้ง',
 }
