@@ -198,6 +198,7 @@ export const th: Record<string, string> = {
   'Sub-category name': 'ชื่อหมวดหมู่ย่อย',
   Default: 'ค่าเริ่มต้น',
   Rename: 'เปลี่ยนชื่อ',
+  'Rename {name}': 'เปลี่ยนชื่อ {name}',
   Colour: 'สี',
   'Change colour': 'เปลี่ยนสี',
   'Change colour of {name}': 'เปลี่ยนสีของ {name}',
