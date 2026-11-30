@@ -476,6 +476,15 @@ export const th: Record<string, string> = {
   'Net worth (THB)': 'ความมั่งคั่งสุทธิ (บาท)',
   Category: 'หมวดหมู่',
   'Spent (THB)': 'ใช้ไป (บาท)',
+  'Earned (THB)': 'ได้รับ (บาท)',
+  'vs previous period': 'เทียบกับช่วงก่อนหน้า',
+  'First time': 'ครั้งแรก',
+  'Savings rate': 'อัตราการออม',
+  'Spent / day': 'ใช้เฉลี่ย/วัน',
+  'Spent / month': 'ใช้เฉลี่ย/เดือน',
+  'Changes are against {from} – {to}.': '% เปลี่ยนแปลงเทียบกับ {from} – {to}',
+  'Largest expenses': 'รายจ่ายก้อนใหญ่สุด',
+  'Income by category': 'รายรับตามหมวดหมู่',
 
   // Settings
   Light: 'สว่าง',
