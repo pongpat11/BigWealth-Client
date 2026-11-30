@@ -23,6 +23,7 @@ import {
   getReport,
   percentChange,
   REPORT_RANGES,
+  reportCategoryName as categoryName,
   reportToCsv,
   type Report,
   type ReportCategory,
@@ -42,6 +43,9 @@ const RANGE_CHIPS: Record<ReportRange, string> = {
   '1Y': t('1Y'),
 }
 
+/** Percent changes above this are shown as ">+999%". */
+const MAX_CHANGE = 999
+
 /** Average days in a month, to turn a daily average into a monthly one. */
 const DAYS_PER_MONTH = 365.25 / 12
 
@@ -50,11 +54,6 @@ function monthLabel(month: string, withYear: boolean): string {
   const [year, m] = month.split('-').map(Number)
   const name = new Date(year, m - 1, 1).toLocaleDateString(dateLocale(), { month: 'short' })
   return withYear ? `${name} '${String(year).slice(2)}` : name
-}
-
-/** Category name, with "no category" shown in the UI language. */
-function categoryName(c: { categoryId: string | null; name: string }): string {
-  return c.categoryId ? c.name : t('Uncategorized')
 }
 
 function downloadCsv(report: Report) {
@@ -84,7 +83,8 @@ function Change({ pct, upIsGood }: { pct: number; upIsGood: boolean }) {
       : rounded > 0 === upIsGood
         ? 'text-[var(--color-gain)]'
         : 'text-[var(--color-loss)]'
-  const text = `${rounded > 0 ? '+' : ''}${rounded}%`
+  // Against a tiny previous amount the figure means little; cap the text.
+  const text = rounded > MAX_CHANGE ? `>+${MAX_CHANGE}%` : `${rounded > 0 ? '+' : ''}${rounded}%`
   return (
     <span className={`tnum text-xs font-semibold ${color}`} title={t('vs previous period')}>
       {text}
@@ -221,7 +221,8 @@ export function Reports() {
   const expenseChange =
     report && previous ? percentChange(report.totalExpense, previous.totalExpense) : null
   const savingsRate = report && report.totalIncome > 0 ? (net / report.totalIncome) * 100 : null
-  const days = report ? daysInPeriod(report.from, report.to) : 1
+  // Averages run from when records begin, not from before the first entry.
+  const days = report ? daysInPeriod(report.dataFrom ?? report.from, report.to) : 1
   const perDay = report ? report.totalExpense / days : 0
 
   return (
@@ -405,7 +406,7 @@ export function Reports() {
               <CardBody>
                 <ul className="divide-y divide-[var(--color-line)]">
                   {report.topExpenses.map((e) => {
-                    const name = e.categoryId ? e.categoryName : t('Uncategorized')
+                    const name = categoryName({ categoryId: e.categoryId, name: e.categoryName })
                     return (
                       <li key={e.id} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
                         <span

@@ -15,6 +15,7 @@ const report: Report = {
   range: '3M',
   from: '2026-05-01',
   to: '2026-07-20',
+  dataFrom: '2026-05-01',
   months: [
     { month: '2026-05', income: 65000, expense: 40000, netWorth: 900000 },
     { month: '2026-06', income: 65000, expense: 45000, netWorth: 920000 },
@@ -93,6 +94,7 @@ describe('Reports page', () => {
       range: '1M',
       from: '2026-07-01',
       to: '2026-07-20',
+      dataFrom: null,
       months: [{ month: '2026-07', income: 0, expense: 0, netWorth: 50000 }],
       totalIncome: 0,
       totalExpense: 0,
@@ -173,6 +175,39 @@ describe('Reports page', () => {
       vi.useRealTimers()
       click.mockRestore()
     }
+  })
+
+  it('averages from the first record, not the start of the range', async () => {
+    // 1 Jul – 20 Jul is 20 days: 100,000 / 20 = ฿5,000 a day.
+    vi.mocked(api.getReport).mockResolvedValue({ ...report, dataFrom: '2026-07-01' })
+    render(<Reports />)
+    expect(await screen.findByText('฿5,000')).toBeInTheDocument()
+  })
+
+  it('caps the change against a tiny previous amount', async () => {
+    vi.mocked(api.getReport).mockResolvedValue({
+      ...report,
+      spendingByCategory: [{ ...report.spendingByCategory[0], previousAmount: 20 }],
+    })
+    render(<Reports />)
+    expect(await screen.findByText('>+999%')).toBeInTheDocument()
+  })
+
+  it('still renders a report from a server without comparisons', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(
+      api.normalizeReport({
+        range: '3M',
+        months: report.months,
+        totalIncome: report.totalIncome,
+        totalExpense: report.totalExpense,
+        spendingByCategory: [{ categoryId: 'food', name: 'Food', icon: null, color: null, amount: 100000 }],
+      }),
+    )
+    render(<Reports />)
+    expect(await screen.findByText('฿197,400')).toBeInTheDocument()
+    expect(screen.getByText('Food')).toBeInTheDocument()
+    expect(screen.queryByText(/changes are against/i)).not.toBeInTheDocument()
+    expect(screen.queryByText('Largest expenses')).not.toBeInTheDocument()
   })
 
   it('shows the API error', async () => {

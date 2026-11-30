@@ -678,6 +678,8 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
     const prevByCat = new Map<string, number>()
     const previous = { from: prevFrom, to: prevTo, totalIncome: 0, totalExpense: 0 }
     const expenses: typeof transactions = []
+    const todayKey = dayKey(today)
+    let firstDay: string | null = null
     for (const t of transactions) {
       const k = key(new Date(t.date))
       if (t.type === 'transfer') {
@@ -702,8 +704,10 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         else previous.totalExpense += t.amount
         prevByCat.set(`${t.type}:${root}`, (prevByCat.get(`${t.type}:${root}`) ?? 0) + t.amount)
       }
+      if (!firstDay || d < firstDay) firstDay = d
       const bucket = byKey.get(k)
-      if (!bucket) continue
+      // Rows dated after today are planned, not spent: left out, as the server does.
+      if (!bucket || d > todayKey) continue
       if (t.type === 'income') {
         bucket.income += t.amount
         earn.set(root, (earn.get(root) ?? 0) + t.amount)
@@ -738,7 +742,8 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
     const report: Report = {
       range,
       from: `${keys[0]}-01`,
-      to: dayKey(today),
+      to: todayKey,
+      dataFrom: firstDay && (firstDay > `${keys[0]}-01` ? firstDay : `${keys[0]}-01`),
       months,
       totalIncome: months.reduce((s, m) => s + m.income, 0),
       totalExpense: months.reduce((s, m) => s + m.expense, 0),
