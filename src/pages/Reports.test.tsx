@@ -18,12 +18,13 @@ const report: Report = {
   to: '2026-07-20',
   dataFrom: '2026-05-01',
   months: [
-    { month: '2026-05', income: 65000, expense: 40000, netWorth: 900000, assets: 300000, investments: 700000, debts: 100000 },
-    { month: '2026-06', income: 65000, expense: 45000, netWorth: 920000, assets: 310000, investments: 710000, debts: 100000 },
+    { month: '2026-05', income: 65000, expense: 40000, netWorth: 900000, assets: 300000, investments: 700000, debts: 95000 },
+    { month: '2026-06', income: 65000, expense: 45000, netWorth: 920000, assets: 310000, investments: 710000, debts: 95000 },
     { month: '2026-07', income: 67400, expense: 15000, netWorth: 972400, assets: 322400, investments: 740000, debts: 90000 },
   ],
   // Start of the range (end of April).
   opening: { assets: 300000, investments: 700000, debts: 100000, netWorth: 900000 },
+  unconvertedCount: 0,
   debts: [
     { accountId: 'loan', name: 'Car loan', opening: 70000, closing: 70000, originalAmount: 100000, interestRate: 3 },
     { accountId: 'visa', name: 'Visa', opening: 30000, closing: 20000, originalAmount: null, interestRate: 16 },
@@ -143,6 +144,7 @@ describe('Reports page', () => {
       dataFrom: null,
       months: [{ month: '2026-07', income: 0, expense: 0, netWorth: 50000, assets: 50000, investments: 0, debts: 0 }],
       opening: null,
+      unconvertedCount: 0,
       debts: [],
       dividends: { count: 0, grossTHB: 0, taxTHB: 0, netTHB: 0, unconvertedCount: 0, fxRate: null, bySymbol: [] },
       goals: [],
@@ -351,11 +353,13 @@ describe('Reports page', () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
     renderReports()
     const card = (await screen.findByText('Net worth breakdown')).closest('div')!.parentElement!
-    expect(within(card).getByText('฿322,400')).toBeInTheDocument()
-    expect(within(card).getByText('+฿22,400')).toHaveClass('text-[var(--color-gain)]')
-    expect(within(card).getByText('+฿40,000')).toHaveClass('text-[var(--color-gain)]')
+    // The visible rows (the chart's sr-only table repeats the month-end values).
+    const rows = card.querySelector('ul')!
+    expect(within(rows).getByText('฿322,400')).toBeInTheDocument()
+    expect(within(rows).getByText('+฿22,400')).toHaveClass('text-[var(--color-gain)]')
+    expect(within(rows).getByText('+฿40,000')).toHaveClass('text-[var(--color-gain)]')
     // Debts went down: shown as a fall, and good.
-    expect(within(card).getByText('-฿10,000')).toHaveClass('text-[var(--color-gain)]')
+    expect(within(rows).getByText('-฿10,000')).toHaveClass('text-[var(--color-gain)]')
   })
 
   it('measures the net worth change from the start of the range', async () => {
@@ -389,6 +393,31 @@ describe('Reports page', () => {
     expect(screen.getByText('Japan trip')).toBeInTheDocument()
     expect(screen.getByText('฿45,000 to go')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'View all' })).toHaveAttribute('href', '/goals')
+  })
+
+  it('gives the breakdown chart a table and flags what could not be converted', async () => {
+    vi.mocked(api.getReport).mockResolvedValue({ ...report, unconvertedCount: 2 })
+    renderReports()
+    const table = await screen.findByRole('table', { name: /net worth breakdown by month/i })
+    expect(within(table).getAllByRole('row')).toHaveLength(4) // header + 3 months
+    expect(screen.getByText(/2 foreign accounts or holdings left out/)).toBeInTheDocument()
+  })
+
+  it('shows a dash, not ฿0, for dividends that could not be converted', async () => {
+    vi.mocked(api.getReport).mockResolvedValue({
+      ...report,
+      dividends: {
+        ...report.dividends,
+        unconvertedCount: 1,
+        bySymbol: [...report.dividends.bySymbol, { symbol: 'VOO', count: 1, netTHB: null }],
+      },
+    })
+    renderReports()
+    const voo = (await screen.findByText('VOO')).closest('li')!
+    expect(within(voo).getByText('—')).toBeInTheDocument()
+    expect(screen.getByText(/From your Portfolio dividend records/)).toHaveTextContent(
+      /1 in another currency left out/,
+    )
   })
 
   it('leaves out the wealth cards for an older server', async () => {

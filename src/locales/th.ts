@@ -577,6 +577,11 @@ export const th: Record<string, string> = {
     'ไม่ได้นับ {n} รายการในสกุลเงินอื่น เพราะยังไม่มีอัตราแลกเปลี่ยน',
   'USD converted at ฿{rate}.': 'แปลง USD ที่ ฿{rate}',
   'View all': 'ดูทั้งหมด',
+  'Net worth breakdown by month': 'องค์ประกอบความมั่งคั่งสุทธิรายเดือน',
+  '{n} foreign accounts or holdings left out: no exchange rate right now.':
+    'ไม่ได้นับบัญชีหรือสินทรัพย์ต่างประเทศ {n} รายการ เพราะยังไม่มีอัตราแลกเปลี่ยน',
+  'From your Portfolio dividend records. Dividends you also log as income appear in Income too.':
+    'มาจากเงินปันผลที่บันทึกในพอร์ต ถ้าบันทึกเป็นรายรับด้วย จะปรากฏในรายรับอีกครั้ง',
   'Goals show where they stand today, whatever the period.':
     'เป้าหมายแสดงสถานะ ณ วันนี้ ไม่ขึ้นกับช่วงเวลาที่เลือก',
   'Unknown label': 'ป้ายกำกับที่ไม่พบ',

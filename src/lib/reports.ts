@@ -41,7 +41,8 @@ export interface ReportDividends {
   /** Left out of the THB totals for want of a rate. */
   unconvertedCount: number
   fxRate: number | null
-  bySymbol: { symbol: string; count: number; netTHB: number }[]
+  /** netTHB is null when none of the symbol's payments could be converted. */
+  bySymbol: { symbol: string; count: number; netTHB: number | null }[]
 }
 
 export interface ReportGoal {
@@ -138,6 +139,8 @@ export interface Report {
   spendingByLabel: ReportLabel[] // largest first
   /** Net worth and its parts at the start of the range; null from an older server. */
   opening: ReportWealth | null
+  /** Foreign accounts and holdings left out of net worth for want of a rate. */
+  unconvertedCount: number
   debts: ReportDebt[]
   dividends: ReportDividends
   /** As they stand today (saved amounts have no history). */
@@ -203,6 +206,7 @@ export function normalizeReport(
     // Without `opening` the parts are unknown: the breakdown is left out.
     months: data.months.map((m) => ({ assets: 0, investments: 0, debts: 0, ...m })),
     opening: data.opening ?? null,
+    unconvertedCount: data.unconvertedCount ?? 0,
     debts: data.debts ?? [],
     dividends: data.dividends ?? {
       count: 0,

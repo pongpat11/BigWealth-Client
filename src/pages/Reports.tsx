@@ -486,6 +486,7 @@ export function Reports() {
               months={months}
               labels={chartData.map((m) => m.label)}
               opening={report.opening}
+              unconvertedCount={report.unconvertedCount}
             />
           )}
 

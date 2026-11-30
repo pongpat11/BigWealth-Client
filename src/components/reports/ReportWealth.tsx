@@ -27,10 +27,13 @@ export function CompositionCard({
   months,
   labels,
   opening,
+  unconvertedCount,
 }: {
   months: ReportMonth[]
   labels: string[]
   opening: ReportWealth
+  /** Foreign accounts / holdings left out for want of a rate. */
+  unconvertedCount: number
 }) {
   const last = months[months.length - 1]
   const parts = [
@@ -91,9 +94,38 @@ export function CompositionCard({
             </ResponsiveContainer>
           </div>
         )}
+        {/* Text alternative to the chart. */}
+        <table className="sr-only">
+          <caption>{t('Net worth breakdown by month')}</caption>
+          <thead>
+            <tr>
+              <th>{t('Month')}</th>
+              {parts.map((p) => (
+                <th key={p.key}>{p.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {months.map((m, i) => (
+              <tr key={m.month}>
+                <td>{labels[i]}</td>
+                {parts.map((p) => (
+                  <td key={p.key}>{formatTHB(m[p.key])}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <p className="text-xs text-[var(--color-muted)]">
           {t('Changes since the start of the period. Investments use today’s prices for every month.')}
         </p>
+        {unconvertedCount > 0 && (
+          <p className="text-xs text-[var(--color-loss)]">
+            {t('{n} foreign accounts or holdings left out: no exchange rate right now.', {
+              n: unconvertedCount,
+            })}
+          </p>
+        )}
       </CardBody>
     </Card>
   )
@@ -194,20 +226,24 @@ export function DividendsCard({ dividends }: { dividends: ReportDividends }) {
                     {r.count === 1 ? t('1 payment') : t('{n} payments', { n: r.count })}
                   </span>
                 </span>
-                <span className="tnum font-semibold text-[var(--color-ink)]">{formatTHB(r.netTHB)}</span>
+                <span className="tnum font-semibold text-[var(--color-ink)]">
+                  {r.netTHB === null ? '—' : formatTHB(r.netTHB)}
+                </span>
               </li>
             ))}
           </ul>
         )}
-        {(dividends.fxRate !== null || dividends.unconvertedCount > 0) && (
-          <p className="text-xs text-[var(--color-muted)]">
-            {dividends.unconvertedCount > 0
-              ? t('{n} in another currency left out: no exchange rate right now.', {
-                  n: dividends.unconvertedCount,
-                })
-              : t('USD converted at ฿{rate}.', { rate: dividends.fxRate!.toFixed(2) })}
-          </p>
-        )}
+        <p className="text-xs text-[var(--color-muted)]">
+          {t('From your Portfolio dividend records. Dividends you also log as income appear in Income too.')}
+          {dividends.unconvertedCount > 0
+            ? ' ' +
+              t('{n} in another currency left out: no exchange rate right now.', {
+                n: dividends.unconvertedCount,
+              })
+            : dividends.fxRate !== null
+              ? ' ' + t('USD converted at ฿{rate}.', { rate: dividends.fxRate.toFixed(2) })
+              : ''}
+        </p>
       </CardBody>
     </Card>
   )

@@ -858,6 +858,7 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         .sort((a, b) => b.amount - a.amount),
       spendingByLabel: [...byLabel.values()].sort((a, b) => b.amount - a.amount),
       opening,
+      unconvertedCount: 0,
       debts: debts.sort((a, b) => b.closing - a.closing),
       dividends: {
         count: paidDividends.length,
