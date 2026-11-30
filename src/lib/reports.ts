@@ -40,7 +40,9 @@ export interface ReportBudget {
   name: string
   icon: string | null
   color: string | null
-  /** The monthly limit times the months in the range. */
+  /** Months of the range the budget covers (from the month it was created). */
+  months: number
+  /** Today's monthly limit times those months. */
   limit: number
   spent: number
 }
@@ -150,18 +152,21 @@ export function normalizeReport(
     spendingByCategory: data.spendingByCategory.map(category),
     incomeByCategory: (data.incomeByCategory ?? []).map(category),
     topExpenses: data.topExpenses ?? [],
-    budgets: data.budgets ?? [],
+    budgets: (data.budgets ?? []).map((b) => ({ ...b, months: b.months ?? data.months.length })),
     spendingByAccount: data.spendingByAccount ?? [],
     spendingByLabel: data.spendingByLabel ?? [],
   }
 }
 
-/** The Transactions page filtered to part of a report's range. */
+/**
+ * The Transactions page filtered to part of a report's range. Reports count
+ * THB only, so the list does too and adds up to the figure tapped.
+ */
 export function transactionsLink(
   report: Pick<Report, 'from' | 'to'>,
   filter: { type: 'income' | 'expense'; category?: string; account?: string; label?: string },
 ): string {
-  const params = new URLSearchParams({ type: filter.type })
+  const params = new URLSearchParams({ type: filter.type, currency: 'THB' })
   if (filter.category) params.set('category', filter.category)
   if (filter.account) params.set('account', filter.account)
   if (filter.label) params.set('label', filter.label)

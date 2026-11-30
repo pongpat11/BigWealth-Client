@@ -810,6 +810,7 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
             name: c?.name ?? 'Unknown',
             icon: c?.icon ?? null,
             color: c?.color ?? null,
+            months: keys.length,
             limit: b.limit * keys.length,
             spent: spendingByCategory.find((s) => s.categoryId === b.categoryId)?.amount ?? 0,
           }
@@ -976,6 +977,7 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
               t.categoryId === f('categoryId') ||
               t.subCategoryId === f('categoryId')) &&
             (!f('labelId') || t.labels.some((l) => l.id === f('labelId'))) &&
+            (!f('currency') || t.currency === f('currency')) &&
             (!f('from') || t.date >= new Date(f('from')!).toISOString()) &&
             (!f('to') || t.date < new Date(f('to')!).toISOString()) &&
             (!f('q') || (t.note ?? '').toLowerCase().includes(f('q')!.toLowerCase())),

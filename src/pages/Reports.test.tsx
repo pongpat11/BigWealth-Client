@@ -50,15 +50,19 @@ const report: Report = {
     { id: 'tx2', date: '2026-06-03T05:00:00Z', amount: 3200, note: null, categoryId: 'food', categoryName: 'Food', icon: null, color: null, accountName: null },
   ],
   budgets: [
-    { categoryId: 'food', name: 'Food budget', icon: null, color: null, limit: 18000, spent: 25000 },
-    { categoryId: 'home', name: 'Home budget', icon: null, color: null, limit: 90000, spent: 75000 },
+    { categoryId: 'food', name: 'Food budget', icon: null, color: null, months: 3, limit: 18000, spent: 25000 },
+    // Created last month: two months of the range.
+    { categoryId: 'home', name: 'Home budget', icon: null, color: null, months: 2, limit: 60000, spent: 50000 },
   ],
   spendingByAccount: [
     { accountId: 'kbank', name: 'KBank', type: 'bank', amount: 70000 },
     { accountId: 'card', name: 'Credit card', type: 'debt', amount: 29000 },
     { accountId: null, name: null, type: null, amount: 1000 },
   ],
-  spendingByLabel: [{ labelId: 'trip', name: 'Trip', color: '#3b82f6', amount: 4100, count: 2 }],
+  spendingByLabel: [
+    { labelId: 'trip', name: 'Trip', color: '#3b82f6', amount: 4100, count: 2 },
+    { labelId: 'gift', name: 'Gift', color: null, amount: 900, count: 1 },
+  ],
 }
 
 function renderReports() {
@@ -261,13 +265,13 @@ describe('Reports page', () => {
     const range = 'from=2026-05-01&to=2026-07-20'
     expect(screen.getByRole('link', { name: /Groceries/ })).toHaveAttribute(
       'href',
-      `/transactions?type=expense&category=groceries&${range}`,
+      `/transactions?type=expense&currency=THB&category=groceries&${range}`,
     )
     // The part with no sub-category can't be filtered for: plain text.
     expect(screen.getByText('No sub-category').closest('a')).toBeNull()
     expect(screen.getByRole('link', { name: 'View transactions' })).toHaveAttribute(
       'href',
-      `/transactions?type=expense&category=food&${range}`,
+      `/transactions?type=expense&currency=THB&category=food&${range}`,
     )
   })
 
@@ -293,9 +297,11 @@ describe('Reports page', () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
     renderReports()
     await screen.findByText('Budgets')
-    expect(screen.getByText('Monthly limits × 3 months.')).toBeInTheDocument()
+    expect(screen.getByText(/counts from the month it was created/)).toBeInTheDocument()
     expect(screen.getByText(/139% · ฿7,000 over/)).toHaveClass('text-[var(--color-loss)]')
-    expect(screen.getByText(/83% · ฿15,000 left/)).toBeInTheDocument()
+    expect(screen.getByText(/83% · ฿10,000 left/)).toBeInTheDocument()
+    expect(screen.getByText('3 months')).toBeInTheDocument()
+    expect(screen.getByText('2 months')).toBeInTheDocument()
   })
 
   it('splits recurring from one-off spending', async () => {
@@ -314,15 +320,16 @@ describe('Reports page', () => {
     const range = 'from=2026-05-01&to=2026-07-20'
     expect(screen.getByRole('link', { name: /KBank/ })).toHaveAttribute(
       'href',
-      `/transactions?type=expense&account=kbank&${range}`,
+      `/transactions?type=expense&currency=THB&account=kbank&${range}`,
     )
     // Spending with no account is listed but has nothing to filter by.
     expect(screen.getByText('No account').closest('a')).toBeNull()
     expect(screen.getByRole('link', { name: /Trip/ })).toHaveAttribute(
       'href',
-      `/transactions?type=expense&label=trip&${range}`,
+      `/transactions?type=expense&currency=THB&label=trip&${range}`,
     )
     expect(screen.getByText('2 items')).toBeInTheDocument()
+    expect(screen.getByText('1 item')).toBeInTheDocument()
   })
 
   it('shows the API error', async () => {

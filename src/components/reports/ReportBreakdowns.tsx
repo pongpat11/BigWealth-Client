@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { ProgressBar } from '@/components/ui/ProgressBar'
-import { categoryColor, NO_CATEGORY_COLOR } from '@/lib/categoryColor'
+import { categoryColor } from '@/lib/categoryColor'
 import { formatTHB } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { reportCategoryName, type ReportBudget, type ReportCategory } from '@/lib/reports'
@@ -14,6 +14,8 @@ import { reportCategoryName, type ReportBudget, type ReportCategory } from '@/li
 /** Categories drawn on their own in the trend chart; the rest stack as "Other". */
 const TREND_SERIES = 5
 
+/** Darker than the uncategorized grey, so "Other" and "Uncategorized" differ. */
+const OTHER_COLOR = '#475569'
 const RECURRING_COLOR = '#6366f1'
 const ONE_OFF_COLOR = '#f59e0b'
 
@@ -35,7 +37,7 @@ export function SpendingTrendCard({
           {
             key: 'other',
             name: t('Other'),
-            color: NO_CATEGORY_COLOR,
+            color: OTHER_COLOR,
             monthly: labels.map((_, m) => rest.reduce((s, c) => s + (c.monthly[m] ?? 0), 0)),
           },
         ]
@@ -112,7 +114,7 @@ export function BudgetsCard({ budgets, months }: { budgets: ReportBudget[]; mont
       <CardBody className="space-y-3">
         {months > 1 && (
           <p className="text-xs text-[var(--color-muted)]">
-            {t('Monthly limits × {n} months.', { n: months })}
+            {t("Each budget counts from the month it was created, at today's monthly limit.")}
           </p>
         )}
         <ul className="space-y-3">
@@ -122,7 +124,14 @@ export function BudgetsCard({ budgets, months }: { budgets: ReportBudget[]; mont
             return (
               <li key={b.categoryId} className="space-y-1">
                 <div className="flex items-baseline justify-between gap-2 text-sm">
-                  <span className="truncate font-medium text-[var(--color-ink)]">{b.name}</span>
+                  <span className="min-w-0 truncate font-medium text-[var(--color-ink)]">
+                    {b.name}
+                    {months > 1 && (
+                      <span className="ml-1.5 text-xs font-normal text-[var(--color-muted)]">
+                        {b.months === 1 ? t('1 month') : t('{n} months', { n: b.months })}
+                      </span>
+                    )}
+                  </span>
                   <span className="tnum shrink-0 text-xs text-[var(--color-muted)]">
                     <span className="font-semibold text-[var(--color-ink)]">{formatTHB(b.spent)}</span>
                     {' / '}

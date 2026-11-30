@@ -106,6 +106,24 @@ describe('Transactions page', () => {
     expect(await screen.findByText('(3)')).toBeInTheDocument()
   })
 
+  it('keeps a THB-only filter from a report link, and an unknown label visible', async () => {
+    vi.mocked(api.listTransactionPage).mockResolvedValue(page([]))
+    vi.mocked(labelsApi.listLabels).mockResolvedValue([])
+    const user = userEvent.setup()
+    renderPage('/transactions?type=expense&label=gone&currency=THB')
+
+    await waitFor(() =>
+      expect(api.listTransactionPage).toHaveBeenCalledWith(
+        expect.objectContaining({ labelId: 'gone', currency: 'THB' }),
+      ),
+    )
+    await user.click(screen.getByRole('button', { name: /^filters/i }))
+    expect(await screen.findByLabelText('Currency')).toHaveValue('THB')
+    const label = screen.getByLabelText('With label')
+    expect(label).toHaveValue('gone')
+    expect(within(label).getByRole('option', { name: 'Unknown label' })).toBeInTheDocument()
+  })
+
   it('shows the empty state when there are none', async () => {
     vi.mocked(api.listTransactionPage).mockResolvedValue(page([]))
     renderPage()

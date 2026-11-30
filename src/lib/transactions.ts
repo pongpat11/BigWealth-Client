@@ -78,6 +78,8 @@ export interface TransactionFilters {
   /** Matches the category or the sub-category. */
   categoryId?: string
   labelId?: string
+  /** Only rows in this currency. */
+  currency?: string
   /** ISO instants: `from` inclusive, `to` exclusive. */
   from?: string
   to?: string

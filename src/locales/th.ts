@@ -490,7 +490,8 @@ export const th: Record<string, string> = {
   'Spending trend': 'แนวโน้มรายจ่าย',
   Other: 'อื่นๆ',
   'Spending by category by month': 'รายจ่ายตามหมวดหมู่รายเดือน',
-  'Monthly limits × {n} months.': 'วงเงินรายเดือน × {n} เดือน',
+  "Each budget counts from the month it was created, at today's monthly limit.":
+    'งบแต่ละรายการนับตั้งแต่เดือนที่สร้าง ด้วยวงเงินรายเดือนปัจจุบัน',
   '{amount} left': 'เหลือ {amount}',
   '{amount} over': 'เกิน {amount}',
   'Recurring vs one-off': 'รายจ่ายประจำเทียบกับรายจ่ายครั้งเดียว',
@@ -500,6 +501,7 @@ export const th: Record<string, string> = {
   'Spending by account': 'รายจ่ายตามบัญชี',
   'Spending by label': 'รายจ่ายตามป้ายกำกับ',
   '{n} items': '{n} รายการ',
+  '1 item': '1 รายการ',
   'A transaction can carry several labels, so these can add up to more than your spending.':
     'รายการหนึ่งมีได้หลายป้ายกำกับ ยอดรวมตรงนี้จึงอาจมากกว่ารายจ่ายทั้งหมด',
 
@@ -560,6 +562,7 @@ export const th: Record<string, string> = {
   'In account': 'ในบัญชี',
   'In category': 'ในหมวดหมู่',
   'With label': 'มีป้ายกำกับ',
+  'Unknown label': 'ป้ายกำกับที่ไม่พบ',
   From: 'จาก',
   To: 'ถึง',
   'No transactions match these filters.': 'ไม่มีรายการที่ตรงกับตัวกรอง',

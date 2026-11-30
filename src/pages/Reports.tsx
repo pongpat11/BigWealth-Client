@@ -576,7 +576,7 @@ export function Reports() {
               items={report.spendingByLabel.map((l) => ({
                 key: l.labelId,
                 name: l.name,
-                hint: t('{n} items', { n: l.count }),
+                hint: l.count === 1 ? t('1 item') : t('{n} items', { n: l.count }),
                 amount: l.amount,
                 color: l.color ?? NO_CATEGORY_COLOR,
                 href: transactionsLink(report, { type: 'expense', label: l.labelId }),
