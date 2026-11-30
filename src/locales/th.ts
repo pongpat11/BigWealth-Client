@@ -485,6 +485,23 @@ export const th: Record<string, string> = {
   'Changes are against {from} – {to}.': '% เปลี่ยนแปลงเทียบกับ {from} – {to}',
   'Largest expenses': 'รายจ่ายก้อนใหญ่สุด',
   'Income by category': 'รายรับตามหมวดหมู่',
+  'No sub-category': 'ไม่มีหมวดย่อย',
+  'View transactions': 'ดูรายการ',
+  'Spending trend': 'แนวโน้มรายจ่าย',
+  Other: 'อื่นๆ',
+  'Spending by category by month': 'รายจ่ายตามหมวดหมู่รายเดือน',
+  'Monthly limits × {n} months.': 'วงเงินรายเดือน × {n} เดือน',
+  '{amount} left': 'เหลือ {amount}',
+  '{amount} over': 'เกิน {amount}',
+  'Recurring vs one-off': 'รายจ่ายประจำเทียบกับรายจ่ายครั้งเดียว',
+  'One-off': 'ครั้งเดียว',
+  'Recurring spending comes from your recurring rules, such as rent and subscriptions.':
+    'รายจ่ายประจำมาจากรายการประจำที่ตั้งไว้ เช่น ค่าเช่าและค่าสมาชิก',
+  'Spending by account': 'รายจ่ายตามบัญชี',
+  'Spending by label': 'รายจ่ายตามป้ายกำกับ',
+  '{n} items': '{n} รายการ',
+  'A transaction can carry several labels, so these can add up to more than your spending.':
+    'รายการหนึ่งมีได้หลายป้ายกำกับ ยอดรวมตรงนี้จึงอาจมากกว่ารายจ่ายทั้งหมด',
 
   // Settings
   Light: 'สว่าง',
@@ -542,6 +559,7 @@ export const th: Record<string, string> = {
   'Transaction type': 'ประเภทรายการ',
   'In account': 'ในบัญชี',
   'In category': 'ในหมวดหมู่',
+  'With label': 'มีป้ายกำกับ',
   From: 'จาก',
   To: 'ถึง',
   'No transactions match these filters.': 'ไม่มีรายการที่ตรงกับตัวกรอง',

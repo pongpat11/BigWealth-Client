@@ -673,11 +673,10 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
     const months = keys.map((month) => ({ month, income: 0, expense: 0, netWorth: 0 }))
     const byKey = new Map(months.map((m) => [m.month, m]))
     const flow = new Map<string, number>()
-    const spend = new Map<string | null, number>()
-    const earn = new Map<string | null, number>()
     const prevByCat = new Map<string, number>()
     const previous = { from: prevFrom, to: prevTo, totalIncome: 0, totalExpense: 0 }
-    const expenses: typeof transactions = []
+    // THB income / expenses in the range up to today, as the server counts them.
+    const counted: { t: Transaction; root: string | null; sub: string | null; month: number }[] = []
     const todayKey = dayKey(today)
     let firstDay: string | null = null
     for (const t of transactions) {
@@ -698,6 +697,9 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       if (acc && acc.currency === t.currency) flow.set(k, (flow.get(k) ?? 0) + signed)
       if (t.currency !== 'THB') continue
       const root = rootCategoryId(t.categoryId)
+      // Seed rows may sit on a sub-category directly; the server keeps the
+      // parent in categoryId and the sub-category beside it.
+      const sub = t.categoryId && t.categoryId !== root ? t.categoryId : t.subCategoryId
       const d = dayKey(new Date(t.date))
       if (d >= prevFrom && d <= prevTo) {
         if (t.type === 'income') previous.totalIncome += t.amount
@@ -708,14 +710,9 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       const bucket = byKey.get(k)
       // Rows dated after today are planned, not spent: left out, as the server does.
       if (!bucket || d > todayKey) continue
-      if (t.type === 'income') {
-        bucket.income += t.amount
-        earn.set(root, (earn.get(root) ?? 0) + t.amount)
-      } else {
-        bucket.expense += t.amount
-        spend.set(root, (spend.get(root) ?? 0) + t.amount)
-        expenses.push(t)
-      }
+      if (t.type === 'income') bucket.income += t.amount
+      else bucket.expense += t.amount
+      counted.push({ t, root, sub, month: keys.indexOf(k) })
     }
     // Walk back from today's net worth, as the server does.
     let netWorth = accounts
@@ -725,20 +722,54 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       m.netWorth = netWorth
       netWorth -= flow.get(m.month) ?? 0
     }
-    const breakdown = (totals: Map<string | null, number>, type: 'income' | 'expense') =>
-      [...totals.entries()]
-        .map(([categoryId, amount]) => {
+    const breakdown = (type: 'income' | 'expense') => {
+      const rows = new Map<string | null, { amount: number; monthly: number[]; subs: Map<string | null, number> }>()
+      for (const { t, root, sub, month } of counted) {
+        if (t.type !== type) continue
+        const row = rows.get(root) ?? { amount: 0, monthly: keys.map(() => 0), subs: new Map() }
+        row.amount += t.amount
+        row.monthly[month] += t.amount
+        row.subs.set(sub, (row.subs.get(sub) ?? 0) + t.amount)
+        rows.set(root, row)
+      }
+      return [...rows.entries()]
+        .map(([categoryId, row]) => {
           const c = categories.find((x) => x.id === categoryId)
           return {
             categoryId: c?.id ?? null,
             name: c?.name ?? 'Uncategorized',
             icon: c?.icon ?? null,
             color: c?.color ?? null,
-            amount,
+            amount: row.amount,
             previousAmount: prevByCat.get(`${type}:${categoryId}`) ?? 0,
+            monthly: row.monthly,
+            subcategories: [...row.subs.keys()].some((id) => id !== null)
+              ? [...row.subs.entries()]
+                  .map(([id, amount]) => ({
+                    categoryId: id,
+                    name: categories.find((x) => x.id === id)?.name ?? null,
+                    amount,
+                  }))
+                  .sort((a, b) => b.amount - a.amount)
+              : [],
           }
         })
         .sort((a, b) => b.amount - a.amount)
+    }
+    const spendingByCategory = breakdown('expense')
+    const expenses = counted.filter((r) => r.t.type === 'expense').map((r) => r.t)
+    const byAccount = new Map<string | null, number>()
+    const byLabel = new Map<string, { labelId: string; name: string; color: string | null; amount: number; count: number }>()
+    for (const t of expenses) {
+      const id = accounts.some((a) => a.id === t.accountId) ? t.accountId : null
+      byAccount.set(id, (byAccount.get(id) ?? 0) + t.amount)
+      for (const l of t.labels) {
+        const row = byLabel.get(l.id) ?? { labelId: l.id, name: l.name, color: l.color ?? null, amount: 0, count: 0 }
+        row.amount += t.amount
+        row.count += 1
+        byLabel.set(l.id, row)
+      }
+    }
     const report: Report = {
       range,
       from: `${keys[0]}-01`,
@@ -747,10 +778,14 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       months,
       totalIncome: months.reduce((s, m) => s + m.income, 0),
       totalExpense: months.reduce((s, m) => s + m.expense, 0),
+      // Seed rows carry no rule id; the "recurring" label stands in for one.
+      recurringExpense: expenses
+        .filter((t) => t.recurringRuleId || t.labels.some((l) => l.id === 'recurring'))
+        .reduce((s, t) => s + t.amount, 0),
       previous,
-      spendingByCategory: breakdown(spend, 'expense'),
-      incomeByCategory: breakdown(earn, 'income'),
-      topExpenses: expenses
+      spendingByCategory,
+      incomeByCategory: breakdown('income'),
+      topExpenses: [...expenses]
         .sort((a, b) => b.amount - a.amount)
         .slice(0, 5)
         .map((t) => {
@@ -767,6 +802,26 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
             accountName: t.account?.name ?? null,
           }
         }),
+      budgets: budgets
+        .map((b) => {
+          const c = categories.find((x) => x.id === b.categoryId)
+          return {
+            categoryId: b.categoryId,
+            name: c?.name ?? 'Unknown',
+            icon: c?.icon ?? null,
+            color: c?.color ?? null,
+            limit: b.limit * keys.length,
+            spent: spendingByCategory.find((s) => s.categoryId === b.categoryId)?.amount ?? 0,
+          }
+        })
+        .sort((a, b) => b.spent / (b.limit || 1) - a.spent / (a.limit || 1)),
+      spendingByAccount: [...byAccount.entries()]
+        .map(([accountId, amount]) => {
+          const a = accounts.find((x) => x.id === accountId)
+          return { accountId, name: a?.name ?? null, type: a?.type ?? null, amount }
+        })
+        .sort((a, b) => b.amount - a.amount),
+      spendingByLabel: [...byLabel.values()].sort((a, b) => b.amount - a.amount),
     }
     return report as T
   }

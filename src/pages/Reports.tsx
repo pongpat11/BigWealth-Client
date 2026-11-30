@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { categoryColor, categoryIconColor } from '@/lib/categoryColor'
-import { BarChart3, Download } from 'lucide-react'
+import { categoryColor, categoryIconColor, NO_CATEGORY_COLOR } from '@/lib/categoryColor'
+import { Link } from 'react-router-dom'
+import { BarChart3, ChevronDown, Download } from 'lucide-react'
 import {
   Area,
   AreaChart,
@@ -14,6 +15,12 @@ import {
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { Icon } from '@/components/ui/Icon'
+import {
+  AmountListCard,
+  BudgetsCard,
+  RecurringCard,
+  SpendingTrendCard,
+} from '@/components/reports/ReportBreakdowns'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ApiError } from '@/lib/api'
 import { formatDate, formatSignedTHB, formatTHB } from '@/lib/format'
@@ -25,6 +32,7 @@ import {
   REPORT_RANGES,
   reportCategoryName as categoryName,
   reportToCsv,
+  transactionsLink,
   type Report,
   type ReportCategory,
   type ReportRange,
@@ -42,6 +50,9 @@ const RANGE_CHIPS: Record<ReportRange, string> = {
   YTD: t('YTD'),
   '1Y': t('1Y'),
 }
+
+/** Bar colours for accounts, which have no colour of their own. */
+const ACCOUNT_COLORS = ['#3b82f6', '#14b8a6', '#8b5cf6', '#f97316', '#ec4899', '#84cc16']
 
 /** Percent changes above this are shown as ">+999%". */
 const MAX_CHANGE = 999
@@ -121,27 +132,39 @@ function Stat({
   )
 }
 
-/** Ranked bars of a category breakdown, each with its share and change. */
+/**
+ * Ranked bars of a category breakdown, each with its share and change. A row
+ * opens to show its sub-categories and a link to its transactions.
+ */
 function CategoryBreakdown({
+  report,
+  type,
   items,
   total,
   upIsGood,
   compare,
 }: {
+  report: Report
+  type: 'income' | 'expense'
   items: ReportCategory[]
   total: number
   upIsGood: boolean
   /** Whether the previous period has data of this kind to compare with. */
   compare: boolean
 }) {
+  const [open, setOpen] = useState<string | null>(null)
   const top = items[0]?.amount ?? 0
   return (
     <ul className="space-y-3">
       {items.map((c) => {
+        const key = c.categoryId ?? 'none'
         const share = total > 0 ? (c.amount / total) * 100 : 0
         const pct = percentChange(c.amount, c.previousAmount)
-        return (
-          <li key={c.categoryId ?? 'none'} className="space-y-1">
+        // Uncategorized rows can't be filtered for, so they open only to sub-categories.
+        const canOpen = c.categoryId !== null || c.subcategories.length > 0
+        const isOpen = open === key
+        const row = (
+          <>
             <div className="flex items-baseline justify-between gap-2 text-sm">
               <span className="flex min-w-0 items-baseline gap-1.5">
                 <span className="truncate font-medium text-[var(--color-ink)]">
@@ -156,11 +179,20 @@ function CategoryBreakdown({
                     </span>
                   ))}
               </span>
-              <span className="tnum shrink-0 text-xs text-[var(--color-muted)]">
-                <span className="font-semibold text-[var(--color-ink)]">
-                  {formatTHB(c.amount)}
-                </span>{' '}
-                · {Math.round(share)}%
+              <span className="tnum flex shrink-0 items-center gap-1 text-xs text-[var(--color-muted)]">
+                <span>
+                  <span className="font-semibold text-[var(--color-ink)]">
+                    {formatTHB(c.amount)}
+                  </span>{' '}
+                  · {Math.round(share)}%
+                </span>
+                {canOpen && (
+                  <ChevronDown
+                    size={14}
+                    aria-hidden
+                    className={'transition-transform ' + (isOpen ? 'rotate-180' : '')}
+                  />
+                )}
               </span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-[var(--color-canvas)]">
@@ -172,6 +204,67 @@ function CategoryBreakdown({
                 }}
               />
             </div>
+          </>
+        )
+        return (
+          <li key={key}>
+            {canOpen ? (
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => setOpen(isOpen ? null : key)}
+                className="block w-full space-y-1 text-left"
+              >
+                {row}
+              </button>
+            ) : (
+              <div className="space-y-1">{row}</div>
+            )}
+            {isOpen && (
+              <div className="mt-2 space-y-2 rounded-xl bg-[var(--color-canvas)] p-3">
+                {c.subcategories.length > 0 && (
+                  <ul className="space-y-1.5">
+                    {c.subcategories.map((s) => {
+                      const label = s.name ?? t('No sub-category')
+                      const text = (
+                        <>
+                          <span className="truncate">{label}</span>
+                          <span className="tnum shrink-0 text-xs text-[var(--color-muted)]">
+                            <span className="font-semibold text-[var(--color-ink)]">
+                              {formatTHB(s.amount)}
+                            </span>{' '}
+                            · {c.amount > 0 ? Math.round((s.amount / c.amount) * 100) : 0}%
+                          </span>
+                        </>
+                      )
+                      const cls = 'flex items-baseline justify-between gap-2 text-sm text-[var(--color-ink)]'
+                      return (
+                        <li key={s.categoryId ?? 'none'}>
+                          {s.categoryId ? (
+                            <Link
+                              to={transactionsLink(report, { type, category: s.categoryId })}
+                              className={cls + ' hover:text-brand-600'}
+                            >
+                              {text}
+                            </Link>
+                          ) : (
+                            <div className={cls}>{text}</div>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+                {c.categoryId && (
+                  <Link
+                    to={transactionsLink(report, { type, category: c.categoryId })}
+                    className="inline-block text-sm font-medium text-brand-600 hover:text-brand-700"
+                  >
+                    {t('View transactions')}
+                  </Link>
+                )}
+              </div>
+            )}
           </li>
         )
       })}
@@ -224,6 +317,11 @@ export function Reports() {
   // Averages run from when records begin, not from before the first entry.
   const days = report ? daysInPeriod(report.dataFrom ?? report.from, report.to) : 1
   const perDay = report ? report.totalExpense / days : 0
+  // Worth a chart only across months, and once rows carry per-month amounts.
+  const hasTrend =
+    months.length > 1 &&
+    report !== null &&
+    report.spendingByCategory.some((c) => c.monthly.some((v) => v > 0))
 
   return (
     <div className="space-y-4">
@@ -391,6 +489,8 @@ export function Reports() {
               <CardHeader title={t('Spending by category')} />
               <CardBody>
                 <CategoryBreakdown
+                  report={report}
+                  type="expense"
                   items={report.spendingByCategory}
                   total={report.totalExpense}
                   upIsGood={false}
@@ -398,6 +498,17 @@ export function Reports() {
                 />
               </CardBody>
             </Card>
+          )}
+
+          {hasTrend && (
+            <SpendingTrendCard
+              categories={report.spendingByCategory}
+              labels={chartData.map((m) => m.label)}
+            />
+          )}
+
+          {report.budgets.length > 0 && (
+            <BudgetsCard budgets={report.budgets} months={months.length} />
           )}
 
           {report.topExpenses.length > 0 && (
@@ -438,11 +549,49 @@ export function Reports() {
             </Card>
           )}
 
+          {report.recurringExpense > 0 && (
+            <RecurringCard recurring={report.recurringExpense} total={report.totalExpense} />
+          )}
+
+          {report.spendingByAccount.some((a) => a.accountId !== null) && (
+            <AmountListCard
+              title={t('Spending by account')}
+              total={report.totalExpense}
+              items={report.spendingByAccount.map((a, i) => ({
+                key: a.accountId ?? 'none',
+                name: a.name ?? t('No account'),
+                amount: a.amount,
+                color: a.accountId ? ACCOUNT_COLORS[i % ACCOUNT_COLORS.length] : NO_CATEGORY_COLOR,
+                href: a.accountId
+                  ? transactionsLink(report, { type: 'expense', account: a.accountId })
+                  : undefined,
+              }))}
+            />
+          )}
+
+          {report.spendingByLabel.length > 0 && (
+            <AmountListCard
+              title={t('Spending by label')}
+              total={report.totalExpense}
+              items={report.spendingByLabel.map((l) => ({
+                key: l.labelId,
+                name: l.name,
+                hint: t('{n} items', { n: l.count }),
+                amount: l.amount,
+                color: l.color ?? NO_CATEGORY_COLOR,
+                href: transactionsLink(report, { type: 'expense', label: l.labelId }),
+              }))}
+              note={t('A transaction can carry several labels, so these can add up to more than your spending.')}
+            />
+          )}
+
           {report.incomeByCategory.length > 0 && (
             <Card>
               <CardHeader title={t('Income by category')} />
               <CardBody>
                 <CategoryBreakdown
+                  report={report}
+                  type="income"
                   items={report.incomeByCategory}
                   total={report.totalIncome}
                   upIsGood

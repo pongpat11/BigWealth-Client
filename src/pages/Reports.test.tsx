@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Reports } from './Reports'
 import * as api from '@/lib/reports'
@@ -24,18 +25,48 @@ const report: Report = {
   totalIncome: 197400,
   totalExpense: 100000,
   previous: { from: '2026-02-01', to: '2026-04-20', totalIncome: 180000, totalExpense: 125000 },
+  recurringExpense: 45000,
   spendingByCategory: [
-    { categoryId: 'home', name: 'Home, Rent', icon: null, color: '#8b5cf6', amount: 75000, previousAmount: 60000 },
-    { categoryId: 'food', name: 'Food', icon: null, color: '#f59e0b', amount: 25000, previousAmount: 0 },
+    {
+      categoryId: 'home', name: 'Home, Rent', icon: null, color: '#8b5cf6', amount: 75000, previousAmount: 60000,
+      monthly: [25000, 25000, 25000],
+      subcategories: [],
+    },
+    {
+      categoryId: 'food', name: 'Food', icon: null, color: '#f59e0b', amount: 25000, previousAmount: 0,
+      monthly: [10000, 9000, 6000],
+      subcategories: [
+        { categoryId: 'groceries', name: 'Groceries', amount: 16000 },
+        { categoryId: null, name: null, amount: 9000 },
+      ],
+    },
   ],
   incomeByCategory: [
-    { categoryId: 'salary', name: 'Salary', icon: null, color: '#10b981', amount: 195000, previousAmount: 180000 },
-    { categoryId: null, name: 'Uncategorized', icon: null, color: null, amount: 2400, previousAmount: 0 },
+    { categoryId: 'salary', name: 'Salary', icon: null, color: '#10b981', amount: 195000, previousAmount: 180000, monthly: [65000, 65000, 65000], subcategories: [] },
+    { categoryId: null, name: 'Uncategorized', icon: null, color: null, amount: 2400, previousAmount: 0, monthly: [0, 0, 2400], subcategories: [] },
   ],
   topExpenses: [
     { id: 'tx1', date: '2026-05-01T05:00:00Z', amount: 25000, note: 'May rent', categoryId: 'home', categoryName: 'Home, Rent', icon: 'Home', color: '#8b5cf6', accountName: 'KBank' },
     { id: 'tx2', date: '2026-06-03T05:00:00Z', amount: 3200, note: null, categoryId: 'food', categoryName: 'Food', icon: null, color: null, accountName: null },
   ],
+  budgets: [
+    { categoryId: 'food', name: 'Food budget', icon: null, color: null, limit: 18000, spent: 25000 },
+    { categoryId: 'home', name: 'Home budget', icon: null, color: null, limit: 90000, spent: 75000 },
+  ],
+  spendingByAccount: [
+    { accountId: 'kbank', name: 'KBank', type: 'bank', amount: 70000 },
+    { accountId: 'card', name: 'Credit card', type: 'debt', amount: 29000 },
+    { accountId: null, name: null, type: null, amount: 1000 },
+  ],
+  spendingByLabel: [{ labelId: 'trip', name: 'Trip', color: '#3b82f6', amount: 4100, count: 2 }],
+}
+
+function renderReports() {
+  return render(
+    <MemoryRouter>
+      <Reports />
+    </MemoryRouter>,
+  )
 }
 
 describe('reportToCsv', () => {
@@ -62,14 +93,14 @@ describe('Reports page', () => {
 
   it('shows totals, the net-worth change and each category share', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    render(<Reports />)
+    renderReports()
 
     expect(await screen.findByText('฿197,400')).toBeInTheDocument() // income
     expect(screen.getByText('฿100,000')).toBeInTheDocument() // expense
     expect(screen.getByText('+฿97,400')).toBeInTheDocument() // net
     expect(screen.getByText('฿972,400')).toBeInTheDocument() // latest net worth
     expect(screen.getByText('+฿72,400')).toBeInTheDocument() // change over the range
-    expect(screen.getByText('Home, Rent')).toBeInTheDocument()
+    expect(screen.getAllByText('Home, Rent').length).toBeGreaterThan(0)
     expect(screen.getByText(/· 75%/)).toBeInTheDocument()
     expect(screen.getByText(/· 25%/)).toBeInTheDocument()
 
@@ -82,7 +113,7 @@ describe('Reports page', () => {
   it('reloads when the range changes', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
     const user = userEvent.setup()
-    render(<Reports />)
+    renderReports()
     await screen.findByText('฿197,400')
 
     await user.click(screen.getByRole('button', { name: 'Last 12 months' }))
@@ -99,11 +130,15 @@ describe('Reports page', () => {
       totalIncome: 0,
       totalExpense: 0,
       previous: { from: '2026-06-01', to: '2026-06-20', totalIncome: 0, totalExpense: 0 },
+      recurringExpense: 0,
       spendingByCategory: [],
       incomeByCategory: [],
       topExpenses: [],
+      budgets: [],
+      spendingByAccount: [],
+      spendingByLabel: [],
     })
-    render(<Reports />)
+    renderReports()
 
     expect(await screen.findByText(/no income or spending recorded/i)).toBeInTheDocument()
     expect(screen.getByText('฿50,000')).toBeInTheDocument()
@@ -114,7 +149,7 @@ describe('Reports page', () => {
 
   it('compares with the previous period and shows the savings rate and averages', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    render(<Reports />)
+    renderReports()
     await screen.findByText('฿197,400')
 
     // Income 197,400 vs 180,000 → +10% (good); expense 100,000 vs 125,000 → −20% (good).
@@ -131,7 +166,7 @@ describe('Reports page', () => {
 
   it('marks category changes, with spending up shown as bad', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    render(<Reports />)
+    renderReports()
     await screen.findByText('฿197,400')
 
     // Home: 75,000 vs 60,000 → +25%, a rise in spending.
@@ -146,7 +181,7 @@ describe('Reports page', () => {
 
   it('lists the largest expenses, falling back to the category name', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    render(<Reports />)
+    renderReports()
     await screen.findByText('Largest expenses')
 
     expect(screen.getByText('May rent')).toBeInTheDocument()
@@ -164,7 +199,7 @@ describe('Reports page', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     try {
-      render(<Reports />)
+      renderReports()
       await user.click(await screen.findByRole('button', { name: /export csv/i }))
 
       expect(click).toHaveBeenCalledTimes(1)
@@ -180,7 +215,7 @@ describe('Reports page', () => {
   it('averages from the first record, not the start of the range', async () => {
     // 1 Jul – 20 Jul is 20 days: 100,000 / 20 = ฿5,000 a day.
     vi.mocked(api.getReport).mockResolvedValue({ ...report, dataFrom: '2026-07-01' })
-    render(<Reports />)
+    renderReports()
     expect(await screen.findByText('฿5,000')).toBeInTheDocument()
   })
 
@@ -188,8 +223,9 @@ describe('Reports page', () => {
     vi.mocked(api.getReport).mockResolvedValue({
       ...report,
       spendingByCategory: [{ ...report.spendingByCategory[0], previousAmount: 20 }],
+      spendingByLabel: [],
     })
-    render(<Reports />)
+    renderReports()
     expect(await screen.findByText('>+999%')).toBeInTheDocument()
   })
 
@@ -203,16 +239,95 @@ describe('Reports page', () => {
         spendingByCategory: [{ categoryId: 'food', name: 'Food', icon: null, color: null, amount: 100000 }],
       }),
     )
-    render(<Reports />)
+    renderReports()
     expect(await screen.findByText('฿197,400')).toBeInTheDocument()
     expect(screen.getByText('Food')).toBeInTheDocument()
     expect(screen.queryByText(/changes are against/i)).not.toBeInTheDocument()
     expect(screen.queryByText('Largest expenses')).not.toBeInTheDocument()
   })
 
+  it('opens a category to its sub-categories and transactions', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    const user = userEvent.setup()
+    renderReports()
+    const card = (await screen.findByText('Spending by category')).closest('section, div')!.parentElement!
+
+    const food = within(card).getByRole('button', { name: /^Food/ })
+    expect(food).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('Groceries')).not.toBeInTheDocument()
+
+    await user.click(food)
+    expect(food).toHaveAttribute('aria-expanded', 'true')
+    const range = 'from=2026-05-01&to=2026-07-20'
+    expect(screen.getByRole('link', { name: /Groceries/ })).toHaveAttribute(
+      'href',
+      `/transactions?type=expense&category=groceries&${range}`,
+    )
+    // The part with no sub-category can't be filtered for: plain text.
+    expect(screen.getByText('No sub-category').closest('a')).toBeNull()
+    expect(screen.getByRole('link', { name: 'View transactions' })).toHaveAttribute(
+      'href',
+      `/transactions?type=expense&category=food&${range}`,
+    )
+  })
+
+  it('draws the spending trend with a table alternative', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    renderReports()
+    await screen.findByText('Spending trend')
+    const table = screen.getByRole('table', { name: /spending by category by month/i })
+    expect(within(table).getAllByRole('row')).toHaveLength(3) // header + 2 categories
+  })
+
+  it('leaves out the trend for a single month or rows without monthly data', async () => {
+    vi.mocked(api.getReport).mockResolvedValue({
+      ...report,
+      spendingByCategory: report.spendingByCategory.map((c) => ({ ...c, monthly: [0, 0, 0] })),
+    })
+    renderReports()
+    await screen.findByText('Spending by category')
+    expect(screen.queryByText('Spending trend')).not.toBeInTheDocument()
+  })
+
+  it('shows budgets over the range, flagging overspending', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    renderReports()
+    await screen.findByText('Budgets')
+    expect(screen.getByText('Monthly limits × 3 months.')).toBeInTheDocument()
+    expect(screen.getByText(/139% · ฿7,000 over/)).toHaveClass('text-[var(--color-loss)]')
+    expect(screen.getByText(/83% · ฿15,000 left/)).toBeInTheDocument()
+  })
+
+  it('splits recurring from one-off spending', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    renderReports()
+    const title = await screen.findByText('Recurring vs one-off')
+    const card = title.closest('div')!.parentElement!
+    expect(within(card).getByText('฿45,000')).toBeInTheDocument()
+    expect(within(card).getByText('฿55,000')).toBeInTheDocument()
+  })
+
+  it('links account and label rows to their transactions', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    renderReports()
+    await screen.findByText('Spending by account')
+    const range = 'from=2026-05-01&to=2026-07-20'
+    expect(screen.getByRole('link', { name: /KBank/ })).toHaveAttribute(
+      'href',
+      `/transactions?type=expense&account=kbank&${range}`,
+    )
+    // Spending with no account is listed but has nothing to filter by.
+    expect(screen.getByText('No account').closest('a')).toBeNull()
+    expect(screen.getByRole('link', { name: /Trip/ })).toHaveAttribute(
+      'href',
+      `/transactions?type=expense&label=trip&${range}`,
+    )
+    expect(screen.getByText('2 items')).toBeInTheDocument()
+  })
+
   it('shows the API error', async () => {
     vi.mocked(api.getReport).mockRejectedValue(new Error('boom'))
-    render(<Reports />)
+    renderReports()
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not load the report/i)
   })
 })

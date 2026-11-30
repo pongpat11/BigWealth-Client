@@ -639,6 +639,7 @@ export function Transactions() {
   const type = params.get('type') ?? ''
   const accountId = params.get('account') ?? ''
   const categoryId = params.get('category') ?? ''
+  const labelId = params.get('label') ?? ''
   const from = params.get('from') ?? ''
   const to = params.get('to') ?? ''
   const q = params.get('q') ?? ''
@@ -656,6 +657,7 @@ export function Transactions() {
   const [search, setSearch] = useState(q)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [categories, setCategories] = useState<Category[]>([])
+  const [labels, setLabels] = useState<Label[]>([])
   // Multi-select: pick several rows, then delete them in one go.
   const [selecting, setSelecting] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
@@ -666,14 +668,15 @@ export function Transactions() {
         type === 'income' || type === 'expense' || type === 'transfer' ? type : undefined,
       accountId: accountId || undefined,
       categoryId: categoryId || undefined,
+      labelId: labelId || undefined,
       from: from ? dayStartIso(from) : undefined,
       // `to` is inclusive in the UI, exclusive in the API: use the next midnight.
       to: to ? dayStartIso(to, 1) : undefined,
       q: q || undefined,
     }),
-    [type, accountId, categoryId, from, to, q],
+    [type, accountId, categoryId, labelId, from, to, q],
   )
-  const panelFilterCount = [accountId, categoryId, from, to].filter(Boolean).length
+  const panelFilterCount = [accountId, categoryId, labelId, from, to].filter(Boolean).length
   const isFiltered = Boolean(type || q || panelFilterCount)
 
   function setParam(key: string, value: string) {
@@ -736,6 +739,9 @@ export function Transactions() {
       .catch(() => undefined)
     listCategories()
       .then((rows) => active && setCategories(rows))
+      .catch(() => undefined)
+    listLabels()
+      .then((rows) => active && setLabels(rows))
       .catch(() => undefined)
     return () => {
       active = false
@@ -1029,6 +1035,27 @@ export function Transactions() {
                   ))}
                 </select>
               </div>
+              {/* Shown once labels exist, or while a label link (e.g. from Reports) filters the list. */}
+              {(labels.length > 0 || labelId) && (
+                <div className="col-span-2 flex flex-col gap-1.5">
+                  <label htmlFor="filter-label" className="text-[13px] font-medium text-[var(--color-muted)]">
+                    {t('With label')}
+                  </label>
+                  <select
+                    id="filter-label"
+                    value={labelId}
+                    onChange={(e) => setParam('label', e.target.value)}
+                    className={selectClass}
+                  >
+                    <option value="">{t('Any')}</option>
+                    {labels.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="filter-from" className="text-[13px] font-medium text-[var(--color-muted)]">
                   {t('From')}
