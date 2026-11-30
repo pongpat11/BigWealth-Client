@@ -911,6 +911,12 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
           .map((l) => ({ id: l.id, name: l.name, color: l.color })),
       }
     }
+    if (method === 'POST' && param === 'delete') {
+      const ids = new Set((body?.ids as string[]) ?? [])
+      const before = transactions.length
+      transactions = transactions.filter((x) => !ids.has(x.id))
+      return { deleted: before - transactions.length } as T
+    }
     if (method === 'POST' && param === 'import') {
       const items = (body?.items as Body[]) ?? []
       const created = items.map((item) => buildTx({}, item))
