@@ -546,9 +546,10 @@ function TransactionRow({
         <p className="text-xs text-[var(--color-muted)]">
           {categoryLabel}
           {accountText ? ` · ${accountText}` : ''} ·{' '}
-          {/* Rows sit under a day heading (browser zone), so the time alone is
-              enough — unless the transaction was saved in another zone. */}
-          {!tx.timezone || tx.timezone === browserTimezone()
+          {/* Rows sit under a day heading worked out in the browser's zone.
+              The time alone is enough only when the row's own zone shows the
+              same wall-clock date and time; otherwise keep the full date. */}
+          {toDateTimeLocalValue(tx.date, tx.timezone ?? undefined) === toDateTimeLocalValue(tx.date)
             ? formatTime(tx.date, tx.timezone)
             : formatDateTime(tx.date, tx.timezone)}
         </p>

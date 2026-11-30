@@ -70,17 +70,17 @@ export function DividendTable({
       <CardBody className="overflow-x-auto px-3 py-1">
         <table className="w-full">
           <thead>
-            <tr className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-normal text-[var(--color-muted)]">
+            <tr className="text-[11px] font-semibold uppercase tracking-normal text-[var(--color-muted)]">
               <th scope="col" className="py-2 pr-1.5 text-left font-semibold">
                 {t('Dividend')}
               </th>
-              <th scope="col" className="px-2 text-right font-semibold">
+              <th scope="col" className="px-1.5 text-right font-semibold">
                 {t('Gross')}
               </th>
-              <th scope="col" className="px-2 text-right font-semibold">
+              <th scope="col" className="px-1.5 text-right font-semibold">
                 {t('Tax')}
               </th>
-              <th scope="col" className="pl-2 text-right font-semibold">
+              <th scope="col" className="pl-1.5 text-right font-semibold">
                 {t('Net')}
               </th>
               <th scope="col">
