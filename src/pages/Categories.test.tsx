@@ -79,7 +79,7 @@ describe('Categories page', () => {
     await user.click(screen.getByRole('button', { name: /add category/i }))
 
     await waitFor(() =>
-      expect(api.createCategory).toHaveBeenCalledWith({ name: 'Pets', kind: 'expense' }),
+      expect(api.createCategory).toHaveBeenCalledWith({ name: 'Pets', kind: 'expense', color: expect.stringMatching(/^#[0-9a-f]{6}$/) }),
     )
     expect(await screen.findByText('Pets')).toBeInTheDocument()
   })

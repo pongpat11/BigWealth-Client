@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { categoryColor } from '@/lib/categoryColor'
 import { AlertTriangle, ChevronLeft, ChevronRight, Plus, Wallet } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
@@ -22,7 +23,6 @@ import { listCategories, type Category } from '@/lib/categories'
 import { formatMonth, formatTHB, monthKey, shiftMonth } from '@/lib/format'
 import { t } from '@/lib/i18n'
 
-const FALLBACK_COLOR = '#94a3b8'
 const selectClass =
   'h-11 w-full rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] px-3 text-[15px] text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-brand-500'
 
@@ -154,7 +154,7 @@ function BudgetForm({
 }
 
 function BudgetRow({ budget, onEdit }: { budget: Budget; onEdit: (b: Budget) => void }) {
-  const color = budget.category.color ?? FALLBACK_COLOR
+  const color = categoryColor(budget.category)
   const pct = pctOf(budget.spent, budget.limit)
   const over = budget.spent > budget.limit
   return (

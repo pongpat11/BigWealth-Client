@@ -24,6 +24,7 @@
   /* Semantic financial colors */
   --color-gain: #059669; /* positive / income */
   --color-loss: #e11d48; /* negative / expense */
+  --color-transfer: #0369a1; /* transfers (text) */
 
   /* Neutral surface ramp (slate) */
   --color-ink: #0f172a;
@@ -46,6 +47,7 @@
 /* Dark theme overrides */
 .dark {
   --color-ink: #f1f5f9;
+  --color-transfer: #38bdf8;
   --color-muted: #94a3b8;
   --color-line: #1e293b;
   --color-surface: #0f172a;
