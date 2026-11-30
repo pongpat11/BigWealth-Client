@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { categoryColor } from '@/lib/categoryColor'
+import { categoryColor, categoryIconColor } from '@/lib/categoryColor'
 import { Link } from 'react-router-dom'
 import { Landmark, Plus } from 'lucide-react'
 import {
@@ -35,7 +35,6 @@ import {
 } from '@/lib/format'
 import { dateLocale, t } from '@/lib/i18n'
 
-const FALLBACK_COLOR = '#94a3b8'
 
 // Allocation is by account type until a Portfolio/holdings API exists.
 const ALLOCATION_TYPES: { key: Exclude<AccountType, 'debt'>; label: string; color: string }[] = [
@@ -64,14 +63,15 @@ function RecentRow({ tx }: { tx: Transaction }) {
   const isIncome = tx.type === 'income'
   const isTransfer = tx.type === 'transfer'
   const color = isTransfer ? TRANSFER_COLOR : categoryColor(cat)
+  const iconColor = isTransfer ? TRANSFER_COLOR : categoryIconColor(cat)
   const label = isTransfer ? t('Transfer') : (cat?.name ?? t('Uncategorized'))
   return (
     <div className="flex items-center gap-3 py-3">
       <span
         className="flex size-9 shrink-0 items-center justify-center rounded-full"
         style={{
-          background: `${color ?? FALLBACK_COLOR}1f`,
-          color: color ?? FALLBACK_COLOR,
+          background: `${color}1f`,
+          color: iconColor,
         }}
       >
         <Icon name={isTransfer ? TRANSFER_ICON : (cat?.icon ?? 'Circle')} size={16} aria-hidden />
@@ -91,7 +91,7 @@ function RecentRow({ tx }: { tx: Transaction }) {
             ? 'text-[var(--color-gain)]'
             : isTransfer
               ? 'text-[var(--color-muted)]'
-              : 'text-[var(--color-ink)]')
+              : 'text-[var(--color-loss)]')
         }
       >
         {isTransfer ? formatTHB(tx.amount) : formatSignedTHB(isIncome ? tx.amount : -tx.amount)}

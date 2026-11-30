@@ -40,7 +40,7 @@ import {
   deleteTransaction,
   listTransactionPage,
   TRANSFER_COLOR,
-  TYPE_COLOR,
+  TYPE_TEXT,
   TRANSFER_ICON,
   type Currency,
   type Transaction,
@@ -441,11 +441,10 @@ export function QuickAddSheet({
                   type="button"
                   aria-pressed={type === opt.value}
                   onClick={() => pickType(opt.value)}
-                  style={type === opt.value ? { color: TYPE_COLOR[opt.value] } : undefined}
                   className={cn(
                     'flex-1 rounded-lg py-1.5 text-sm font-semibold transition-colors',
                     type === opt.value
-                      ? 'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-sm'
+                      ? cn('bg-[var(--color-surface)] shadow-sm', TYPE_TEXT[opt.value])
                       : 'text-[var(--color-muted)]',
                   )}
                 >
@@ -471,9 +470,8 @@ export function QuickAddSheet({
                 aria-live="polite"
                 className={cn(
                   'tnum block text-right text-4xl font-bold tracking-tight',
-                  !amount && 'text-[var(--color-muted)]',
+                  amount ? TYPE_TEXT[type] : 'text-[var(--color-muted)]',
                 )}
-                style={amount ? { color: TYPE_COLOR[type] } : undefined}
               >
                 {amount && sign}
                 {currency === 'USD' ? '$' : '฿'}

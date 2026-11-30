@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { categoryColor } from '@/lib/categoryColor'
+import { categoryColor, categoryIconColor } from '@/lib/categoryColor'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -23,7 +23,6 @@ import { ACCOUNT_TYPES, formatMoney } from '@/lib/accountMeta'
 import { t } from '@/lib/i18n'
 import { AccountForm } from './Accounts'
 
-const FALLBACK_COLOR = '#94a3b8'
 const PAGE_SIZE = 30
 
 function TxRow({ tx, accountId }: { tx: Transaction; accountId: string }) {
@@ -32,14 +31,15 @@ function TxRow({ tx, accountId }: { tx: Transaction; accountId: string }) {
   // A transfer is money in on its destination account, money out on its source.
   const income = tx.type === 'income' || (isTransfer && tx.toAccountId === accountId)
   const color = isTransfer ? TRANSFER_COLOR : categoryColor(cat)
+  const iconColor = isTransfer ? TRANSFER_COLOR : categoryIconColor(cat)
   const label = isTransfer ? t('Transfer') : (cat?.name ?? t('Uncategorized'))
   return (
     <div className="flex items-center gap-3 py-3">
       <span
         className="flex size-9 shrink-0 items-center justify-center rounded-full"
         style={{
-          backgroundColor: (color ?? FALLBACK_COLOR) + '20',
-          color: color ?? '#64748b',
+          backgroundColor: color + '20',
+          color: iconColor,
         }}
       >
         <Icon name={isTransfer ? TRANSFER_ICON : (cat?.icon ?? 'Circle')} size={16} aria-hidden />
@@ -56,7 +56,7 @@ function TxRow({ tx, accountId }: { tx: Transaction; accountId: string }) {
       <span
         className={
           'tnum shrink-0 text-sm font-semibold ' +
-          (income ? 'text-[var(--color-gain)]' : 'text-[var(--color-ink)]')
+          (income ? 'text-[var(--color-gain)]' : 'text-[var(--color-loss)]')
         }
       >
         {income ? '+' : '−'}

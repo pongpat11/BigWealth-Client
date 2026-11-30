@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { categoryColor } from '@/lib/categoryColor'
+import { categoryColor, categoryIconColor } from '@/lib/categoryColor'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Check, ListChecks, Plus, Repeat, Search, SlidersHorizontal, Trash2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -34,7 +34,7 @@ import {
   updateTransaction,
   TRANSFER_COLOR,
   TRANSFER_ICON,
-  TYPE_COLOR,
+  TYPE_FILL,
   type Currency,
   type Transaction,
   type TransactionFilters,
@@ -243,7 +243,7 @@ function TransactionForm({
                   // An account carried over from income/expense sets the currency.
                   else matchCurrency(fromAccount)
                 }}
-                style={type === opt.value ? { backgroundColor: TYPE_COLOR[opt.value] } : undefined}
+                style={type === opt.value ? { backgroundColor: TYPE_FILL[opt.value] } : undefined}
                 className={
                   'flex-1 rounded-xl py-2 text-sm font-semibold transition-colors ' +
                   (type === opt.value
@@ -503,6 +503,7 @@ function TransactionRow({
       ? `${cat?.name ?? ''} · ${tx.subCategory.name}`
       : (cat?.name ?? t('Uncategorized'))
   const color = isTransfer ? TRANSFER_COLOR : categoryColor(cat)
+  const iconColor = isTransfer ? TRANSFER_COLOR : categoryIconColor(cat)
   const accountText = isTransfer ? transferRoute(tx) : tx.account?.name
   return (
     <button
@@ -526,7 +527,7 @@ function TransactionRow({
       )}
       <span
         className="flex size-9 shrink-0 items-center justify-center rounded-full"
-        style={{ backgroundColor: (color ?? FALLBACK_COLOR) + '20', color: color ?? '#64748b' }}
+        style={{ backgroundColor: color + '20', color: iconColor }}
       >
         <Icon name={isTransfer ? TRANSFER_ICON : (cat?.icon ?? 'Circle')} size={16} aria-hidden />
       </span>
@@ -957,7 +958,7 @@ export function Transactions() {
               onClick={() => setParam('type', tab.value)}
               style={
                 type === tab.value && tab.value
-                  ? { backgroundColor: TYPE_COLOR[tab.value], borderColor: TYPE_COLOR[tab.value] }
+                  ? { backgroundColor: TYPE_FILL[tab.value], borderColor: TYPE_FILL[tab.value] }
                   : undefined
               }
               className={

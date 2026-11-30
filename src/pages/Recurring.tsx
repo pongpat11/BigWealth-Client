@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { categoryColor } from '@/lib/categoryColor'
+import { categoryColor, categoryIconColor } from '@/lib/categoryColor'
 import { Plus, Repeat } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
@@ -438,7 +438,7 @@ function RuleRow({ rule, onEdit }: { rule: RecurringRule; onEdit: (r: RecurringR
         className="flex size-9 shrink-0 items-center justify-center rounded-full"
         style={{
           backgroundColor: categoryColor(cat) + '20',
-          color: categoryColor(cat),
+          color: categoryIconColor(cat),
         }}
       >
         <Icon name={cat?.icon ?? 'Repeat'} size={16} aria-hidden />

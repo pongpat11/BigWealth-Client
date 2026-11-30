@@ -25,6 +25,11 @@ export const CATEGORY_PALETTE = [
 /** Neutral colour for "no category" (uncategorized rows, totals). */
 export const NO_CATEGORY_COLOR = '#94a3b8'
 
+/** Darker neutral for an icon drawn on a `NO_CATEGORY_COLOR` tint. */
+export const NO_CATEGORY_ICON_COLOR = '#64748b'
+
+const HEX = /^#[0-9a-f]{6}$/i
+
 function hash(text: string): number {
   let h = 0
   for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0
@@ -44,7 +49,14 @@ export function categoryColor(
   category: { id?: string | null; categoryId?: string | null; color?: string | null } | null | undefined,
 ): string {
   if (!category) return NO_CATEGORY_COLOR
-  if (category.color) return category.color
+  // Only a 6-digit hex works with the `color + '20'` tints used for chips.
+  if (category.color && HEX.test(category.color)) return category.color
   const id = category.id ?? category.categoryId
   return id ? autoCategoryColor(id) : NO_CATEGORY_COLOR
+}
+
+/** Foreground for a category's icon chip: like `categoryColor`, darker when uncategorized. */
+export function categoryIconColor(category: Parameters<typeof categoryColor>[0]): string {
+  const color = categoryColor(category)
+  return color === NO_CATEGORY_COLOR ? NO_CATEGORY_ICON_COLOR : color
 }

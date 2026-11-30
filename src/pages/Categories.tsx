@@ -23,6 +23,26 @@ function chipStyle(color: string) {
   return { backgroundColor: color + '20', color }
 }
 
+/** Spoken names for `CATEGORY_PALETTE`, in the same order. */
+const SWATCH_NAMES = [
+  t('Red'),
+  t('Orange'),
+  t('Amber'),
+  t('Yellow'),
+  t('Lime'),
+  t('Emerald'),
+  t('Teal'),
+  t('Cyan'),
+  t('Blue'),
+  t('Indigo'),
+  t('Violet'),
+  t('Fuchsia'),
+  t('Pink'),
+  t('Rose'),
+  t('Brown'),
+  t('Slate'),
+]
+
 /** A row of colour swatches; the picked one gets a ring. */
 function ColorSwatches({
   value,
@@ -34,16 +54,16 @@ function ColorSwatches({
   disabled?: boolean
 }) {
   return (
-    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('Colour')}>
-      {CATEGORY_PALETTE.map((color) => {
+    <div className="flex flex-wrap gap-2" role="group" aria-label={t('Colour')}>
+      {CATEGORY_PALETTE.map((color, i) => {
         const active = value.toLowerCase() === color
         return (
           <button
             key={color}
             type="button"
-            role="radio"
-            aria-checked={active}
-            aria-label={color}
+            aria-pressed={active}
+            aria-label={SWATCH_NAMES[i]}
+            title={SWATCH_NAMES[i]}
             disabled={disabled}
             onClick={() => onPick(color)}
             className={
@@ -221,7 +241,7 @@ function CategoryGroup({
   const color = categoryColor(category)
 
   async function handleColor(next: string) {
-    if (next === category.color) {
+    if (next.toLowerCase() === category.color?.toLowerCase()) {
       setPickingColor(false)
       return
     }
