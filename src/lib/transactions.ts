@@ -148,6 +148,13 @@ export async function deleteTransactions(ids: string[]): Promise<number> {
 export const TRANSFER_ICON = 'ArrowLeftRight'
 export const TRANSFER_COLOR = '#0ea5e9'
 
+/** One colour per transaction type, so income / expense / transfer read apart. */
+export const TYPE_COLOR: Record<TransactionKind, string> = {
+  income: '#059669', // --color-gain
+  expense: '#e11d48', // --color-loss
+  transfer: TRANSFER_COLOR,
+}
+
 /** "KBank → Cash" for a transfer ("Nowhere" for a missing side); '' otherwise. */
 export function transferRoute(tx: Transaction): string {
   if (tx.type !== 'transfer') return ''

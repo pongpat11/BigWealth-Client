@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { categoryColor } from '@/lib/categoryColor'
 import { Link } from 'react-router-dom'
 import { Landmark, Plus } from 'lucide-react'
 import {
@@ -62,7 +63,7 @@ function RecentRow({ tx }: { tx: Transaction }) {
   const cat = tx.category
   const isIncome = tx.type === 'income'
   const isTransfer = tx.type === 'transfer'
-  const color = isTransfer ? TRANSFER_COLOR : cat?.color
+  const color = isTransfer ? TRANSFER_COLOR : categoryColor(cat)
   const label = isTransfer ? t('Transfer') : (cat?.name ?? t('Uncategorized'))
   return (
     <div className="flex items-center gap-3 py-3">

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { categoryColor } from '@/lib/categoryColor'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Check, ListChecks, Plus, Repeat, Search, SlidersHorizontal, Trash2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -33,6 +34,7 @@ import {
   updateTransaction,
   TRANSFER_COLOR,
   TRANSFER_ICON,
+  TYPE_COLOR,
   type Currency,
   type Transaction,
   type TransactionFilters,
@@ -241,10 +243,11 @@ function TransactionForm({
                   // An account carried over from income/expense sets the currency.
                   else matchCurrency(fromAccount)
                 }}
+                style={type === opt.value ? { backgroundColor: TYPE_COLOR[opt.value] } : undefined}
                 className={
                   'flex-1 rounded-xl py-2 text-sm font-semibold transition-colors ' +
                   (type === opt.value
-                    ? 'bg-brand-600 text-white'
+                    ? 'text-white'
                     : 'bg-[var(--color-canvas)] text-[var(--color-muted)]')
                 }
               >
@@ -499,7 +502,7 @@ function TransactionRow({
     : tx.subCategory
       ? `${cat?.name ?? ''} · ${tx.subCategory.name}`
       : (cat?.name ?? t('Uncategorized'))
-  const color = isTransfer ? TRANSFER_COLOR : cat?.color
+  const color = isTransfer ? TRANSFER_COLOR : categoryColor(cat)
   const accountText = isTransfer ? transferRoute(tx) : tx.account?.name
   return (
     <button
@@ -565,7 +568,7 @@ function TransactionRow({
           (positive
             ? 'text-[var(--color-gain)]'
             : directional
-              ? 'text-[var(--color-ink)]'
+              ? 'text-[var(--color-loss)]'
               : 'text-[var(--color-muted)]')
         }
       >
@@ -952,10 +955,15 @@ export function Transactions() {
               type="button"
               aria-pressed={type === tab.value}
               onClick={() => setParam('type', tab.value)}
+              style={
+                type === tab.value && tab.value
+                  ? { backgroundColor: TYPE_COLOR[tab.value], borderColor: TYPE_COLOR[tab.value] }
+                  : undefined
+              }
               className={
                 'flex-1 rounded-xl py-2 text-sm font-semibold transition-colors ' +
                 (type === tab.value
-                  ? 'bg-brand-600 text-white'
+                  ? 'bg-brand-600 text-white border border-transparent'
                   : 'bg-[var(--color-surface)] text-[var(--color-muted)] border border-[var(--color-line)]')
               }
             >

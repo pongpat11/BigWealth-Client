@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { categoryColor } from '@/lib/categoryColor'
 import { BarChart3, Download } from 'lucide-react'
 import {
   Area,
@@ -24,7 +25,6 @@ import {
   type ReportRange,
 } from '@/lib/reports'
 
-const FALLBACK_COLOR = '#94a3b8'
 const RANGE_LABELS: Record<ReportRange, string> = {
   '1M': t('This month'),
   '3M': t('Last 3 months'),
@@ -267,7 +267,7 @@ export function Reports() {
                             className="h-full rounded-full"
                             style={{
                               width: `${topSpend > 0 ? (c.amount / topSpend) * 100 : 0}%`,
-                              backgroundColor: c.color ?? FALLBACK_COLOR,
+                              backgroundColor: categoryColor(c),
                             }}
                           />
                         </div>

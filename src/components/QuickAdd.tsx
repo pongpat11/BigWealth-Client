@@ -16,6 +16,7 @@ import { UndoToast } from '@/components/ui/UndoToast'
 import { ApiError } from '@/lib/api'
 import { listAccounts, type Account } from '@/lib/accounts'
 import { listCategories, type Category } from '@/lib/categories'
+import { categoryColor } from '@/lib/categoryColor'
 import { browserTimezone, formatTHB, nowDateTimeLocalValue } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { listLabels, type Label } from '@/lib/labels'
@@ -39,6 +40,7 @@ import {
   deleteTransaction,
   listTransactionPage,
   TRANSFER_COLOR,
+  TYPE_COLOR,
   TRANSFER_ICON,
   type Currency,
   type Transaction,
@@ -389,7 +391,7 @@ export function QuickAddSheet({
                     const transfer = f.type === 'transfer'
                     const color = transfer
                       ? TRANSFER_COLOR
-                      : (f.sample.category?.color ?? FALLBACK_COLOR)
+                      : categoryColor(f.sample.category)
                     const title = entryTitle(f)
                     return (
                       <button
@@ -439,6 +441,7 @@ export function QuickAddSheet({
                   type="button"
                   aria-pressed={type === opt.value}
                   onClick={() => pickType(opt.value)}
+                  style={type === opt.value ? { color: TYPE_COLOR[opt.value] } : undefined}
                   className={cn(
                     'flex-1 rounded-lg py-1.5 text-sm font-semibold transition-colors',
                     type === opt.value
@@ -468,9 +471,9 @@ export function QuickAddSheet({
                 aria-live="polite"
                 className={cn(
                   'tnum block text-right text-4xl font-bold tracking-tight',
-                  type === 'income' ? 'text-[var(--color-gain)]' : 'text-[var(--color-ink)]',
                   !amount && 'text-[var(--color-muted)]',
                 )}
+                style={amount ? { color: TYPE_COLOR[type] } : undefined}
               >
                 {amount && sign}
                 {currency === 'USD' ? '$' : '฿'}
@@ -495,7 +498,7 @@ export function QuickAddSheet({
                     <Chip
                       key={c.id}
                       active={categoryId === c.id}
-                      color={c.color}
+                      color={categoryColor(c)}
                       onClick={() => {
                         setCategoryId(c.id)
                         setSubCategoryId('')

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { categoryColor } from '@/lib/categoryColor'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -30,7 +31,7 @@ function TxRow({ tx, accountId }: { tx: Transaction; accountId: string }) {
   const isTransfer = tx.type === 'transfer'
   // A transfer is money in on its destination account, money out on its source.
   const income = tx.type === 'income' || (isTransfer && tx.toAccountId === accountId)
-  const color = isTransfer ? TRANSFER_COLOR : cat?.color
+  const color = isTransfer ? TRANSFER_COLOR : categoryColor(cat)
   const label = isTransfer ? t('Transfer') : (cat?.name ?? t('Uncategorized'))
   return (
     <div className="flex items-center gap-3 py-3">

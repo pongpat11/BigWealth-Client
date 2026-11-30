@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { CATEGORY_PALETTE, categoryColor } from '@/lib/categoryColor'
 import { Plus } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -18,11 +19,45 @@ import {
 } from '@/lib/categories'
 import { t } from '@/lib/i18n'
 
-const FALLBACK_COLOR = '#94a3b8'
+function chipStyle(color: string) {
+  return { backgroundColor: color + '20', color }
+}
 
-function chipStyle(color: string | null) {
-  const c = color ?? FALLBACK_COLOR
-  return { backgroundColor: c + '20', color: c }
+/** A row of colour swatches; the picked one gets a ring. */
+function ColorSwatches({
+  value,
+  onPick,
+  disabled = false,
+}: {
+  value: string
+  onPick: (color: string) => void
+  disabled?: boolean
+}) {
+  return (
+    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t('Colour')}>
+      {CATEGORY_PALETTE.map((color) => {
+        const active = value.toLowerCase() === color
+        return (
+          <button
+            key={color}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            aria-label={color}
+            disabled={disabled}
+            onClick={() => onPick(color)}
+            className={
+              'size-7 rounded-full transition-transform hover:scale-110 disabled:opacity-50 ' +
+              (active
+                ? 'ring-2 ring-[var(--color-ink)] ring-offset-2 ring-offset-[var(--color-surface)]'
+                : '')
+            }
+            style={{ backgroundColor: color }}
+          />
+        )
+      })}
+    </div>
+  )
 }
 
 function NewCategoryForm({
@@ -34,6 +69,9 @@ function NewCategoryForm({
 }) {
   const [name, setName] = useState('')
   const [kind, setKind] = useState<'expense' | 'income'>('expense')
+  const [color, setColor] = useState<string>(
+    () => CATEGORY_PALETTE[Math.floor(Math.random() * CATEGORY_PALETTE.length)],
+  )
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -46,7 +84,7 @@ function NewCategoryForm({
     setError(null)
     setSaving(true)
     try {
-      const created = await createCategory({ name: name.trim(), kind })
+      const created = await createCategory({ name: name.trim(), kind, color })
       onSaved(created)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('Could not save. Try again.'))
@@ -89,6 +127,10 @@ function NewCategoryForm({
             onChange={(e) => setName(e.target.value)}
             autoFocus
           />
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium text-[var(--color-muted)]">{t('Colour')}</span>
+            <ColorSwatches value={color} onPick={setColor} />
+          </div>
           <div className="flex gap-2">
             <Button type="button" variant="secondary" className="flex-1" onClick={onClose}>
               {t('Cancel')}
@@ -173,7 +215,27 @@ function CategoryGroup({
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState(category.name)
   const [addingSub, setAddingSub] = useState(false)
+  const [pickingColor, setPickingColor] = useState(false)
+  const [savingColor, setSavingColor] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const color = categoryColor(category)
+
+  async function handleColor(next: string) {
+    if (next === category.color) {
+      setPickingColor(false)
+      return
+    }
+    setSavingColor(true)
+    setError(null)
+    try {
+      onChanged(await updateCategory(category.id, { color: next }))
+      setPickingColor(false)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('Could not save. Try again.'))
+    } finally {
+      setSavingColor(false)
+    }
+  }
 
   async function handleRename() {
     if (!name.trim() || name === category.name) {
@@ -195,12 +257,26 @@ function CategoryGroup({
       <CardBody className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <span
-              className="flex size-8 shrink-0 items-center justify-center rounded-full"
-              style={chipStyle(category.color)}
-            >
-              <Icon name={category.icon ?? 'Tag'} size={14} aria-hidden />
-            </span>
+            {category.isDefault ? (
+              <span
+                className="flex size-8 shrink-0 items-center justify-center rounded-full"
+                style={chipStyle(color)}
+              >
+                <Icon name={category.icon ?? 'Tag'} size={14} aria-hidden />
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setPickingColor((v) => !v)}
+                aria-expanded={pickingColor}
+                aria-label={t('Change colour of {name}', { name: category.name })}
+                title={t('Change colour')}
+                className="flex size-8 shrink-0 items-center justify-center rounded-full transition-transform hover:scale-110"
+                style={chipStyle(color)}
+              >
+                <Icon name={category.icon ?? 'Tag'} size={14} aria-hidden />
+              </button>
+            )}
             {renaming ? (
               <input
                 autoFocus
@@ -222,6 +298,13 @@ function CategoryGroup({
             <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
+                onClick={() => setPickingColor((v) => !v)}
+                className="h-9 rounded-xl px-2 text-xs font-medium text-brand-600 hover:bg-[var(--color-canvas)]"
+              >
+                {t('Colour')}
+              </button>
+              <button
+                type="button"
                 onClick={() => setRenaming((v) => !v)}
                 className="h-9 rounded-xl px-2 text-xs font-medium text-brand-600 hover:bg-[var(--color-canvas)]"
               >
@@ -235,6 +318,10 @@ function CategoryGroup({
             </div>
           )}
         </div>
+
+        {pickingColor && (
+          <ColorSwatches value={color} onPick={handleColor} disabled={savingColor} />
+        )}
 
         {error && <p className="text-xs text-[var(--color-loss)]">{error}</p>}
 
