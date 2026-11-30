@@ -17,6 +17,7 @@ import {
   formatDayHeading,
   formatDateTime,
   formatTHB,
+  formatTime,
   nowDateTimeLocalValue,
   toDateTimeLocalValue,
 } from '@/lib/format'
@@ -544,7 +545,13 @@ function TransactionRow({
         </p>
         <p className="text-xs text-[var(--color-muted)]">
           {categoryLabel}
-          {accountText ? ` · ${accountText}` : ''} · {formatDateTime(tx.date, tx.timezone)}
+          {accountText ? ` · ${accountText}` : ''} ·{' '}
+          {/* Rows sit under a day heading worked out in the browser's zone.
+              The time alone is enough only when the row's own zone shows the
+              same wall-clock date and time; otherwise keep the full date. */}
+          {toDateTimeLocalValue(tx.date, tx.timezone ?? undefined) === toDateTimeLocalValue(tx.date)
+            ? formatTime(tx.date, tx.timezone)
+            : formatDateTime(tx.date, tx.timezone)}
         </p>
         {tx.labels.length > 0 && (
           <div className="mt-1 flex flex-wrap gap-1">
@@ -876,10 +883,13 @@ export function Transactions() {
             )}
             <Link
               to="/transactions/import"
-              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--color-line)] bg-[var(--color-canvas)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line)]"
+              aria-label={t('Import')}
+              title={t('Import')}
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--color-line)] bg-[var(--color-canvas)] px-2.5 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line)] sm:px-3"
             >
               <Upload size={16} aria-hidden />
-              {t('Import')}
+              {/* Icon-only on phones so the header fits next to a long title. */}
+              <span className="hidden sm:inline">{t('Import')}</span>
             </Link>
             <Button
               size="sm"
