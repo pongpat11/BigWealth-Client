@@ -16,7 +16,7 @@ function DividendRow({
 }) {
   return (
     <tr className="border-t border-[var(--color-line)]">
-      <th scope="row" className="py-1 pr-2 text-left font-normal">
+      <th scope="row" className="py-1 pr-1.5 text-left font-normal">
         {/* The symbol and date open the editor; the rest of the row stays plain figures. */}
         <button
           type="button"
@@ -35,16 +35,16 @@ function DividendRow({
           <span className="text-xs text-[var(--color-muted)]">{formatDate(dividend.payDate)}</span>
         </button>
       </th>
-      <td className="tnum whitespace-nowrap px-2 text-right text-xs text-[var(--color-muted)]">
+      <td className="tnum whitespace-nowrap px-1.5 text-right text-xs text-[var(--color-muted)]">
         {native(dividend.gross, dividend.currency)}
       </td>
-      <td className="tnum whitespace-nowrap px-2 text-right text-xs text-[var(--color-loss)]">
+      <td className="tnum whitespace-nowrap px-1.5 text-right text-xs text-[var(--color-loss)]">
         {dividend.withholdingTax > 0 ? `−${native(dividend.withholdingTax, dividend.currency)}` : '—'}
       </td>
-      <td className="tnum whitespace-nowrap pl-2 text-right text-sm font-semibold text-[var(--color-gain)]">
+      <td className="tnum whitespace-nowrap pl-1.5 text-right text-sm font-semibold text-[var(--color-gain)]">
         {native(dividend.net, dividend.currency)}
       </td>
-      <td className="w-10 pl-1 text-right">
+      <td className="w-10 pl-0.5 text-right">
         <DeleteButton
           label={t('Delete {name} dividend', { name: dividend.symbol })}
           onClick={onDelete}
@@ -67,11 +67,11 @@ export function DividendTable({
 }) {
   return (
     <Card>
-      <CardBody className="overflow-x-auto py-1">
+      <CardBody className="overflow-x-auto px-3 py-1">
         <table className="w-full">
           <thead>
-            <tr className="text-[11px] font-semibold uppercase tracking-widest text-[var(--color-muted)]">
-              <th scope="col" className="py-2 pr-2 text-left font-semibold">
+            <tr className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-normal text-[var(--color-muted)]">
+              <th scope="col" className="py-2 pr-1.5 text-left font-semibold">
                 {t('Dividend')}
               </th>
               <th scope="col" className="px-2 text-right font-semibold">

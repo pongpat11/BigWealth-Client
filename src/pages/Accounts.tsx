@@ -225,23 +225,25 @@ function AccountRow({
           </p>
         )}
       </Link>
-      <button
-        type="button"
-        onClick={onEdit}
-        aria-label={t('Edit {name}', { name: account.name })}
-        className="-mx-1 rounded-lg p-1 text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+      {/* Amount first, then the two icon buttons, so the icons line up in a
+          column no matter how long each balance is. */}
+      <span
+        className={
+          'tnum shrink-0 text-sm font-semibold ' +
+          (isDebt ? 'text-[var(--color-loss)]' : 'text-[var(--color-ink)]')
+        }
       >
-        <Pencil size={16} aria-hidden />
-      </button>
-      <div className="flex items-center gap-3">
-        <span
-          className={
-            'tnum text-sm font-semibold ' +
-            (isDebt ? 'text-[var(--color-loss)]' : 'text-[var(--color-ink)]')
-          }
+        {formatMoney(shown, account.currency)}
+      </span>
+      <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={onEdit}
+          aria-label={t('Edit {name}', { name: account.name })}
+          className="-my-1 flex size-10 items-center justify-center rounded-xl text-[var(--color-muted)] hover:text-[var(--color-ink)]"
         >
-          {formatMoney(shown, account.currency)}
-        </span>
+          <Pencil size={16} aria-hidden />
+        </button>
         <DeleteButton label={t('Delete {name}', { name: account.name })} onClick={onDelete} className="-mr-2" />
       </div>
     </div>

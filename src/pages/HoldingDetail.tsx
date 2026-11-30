@@ -261,7 +261,7 @@ function HoldingDetailView({ id }: { id: string }) {
 
       <Card>
         <CardHeader title={t('Total return')} />
-        <CardBody className="space-y-2 pt-0">
+        <CardBody className="space-y-2 pt-3">
           <dl className="space-y-2 text-sm">
             {returnRows.map((row) => (
               <div key={row.label} className="flex items-baseline justify-between gap-3">

@@ -109,6 +109,15 @@ export function formatDateTime(iso: string, timeZone?: string | null): string {
   })
 }
 
+/** Time only in a specific timezone, e.g. "12:30". */
+export function formatTime(iso: string, timeZone?: string | null): string {
+  return new Date(iso).toLocaleTimeString(dateLocale(), {
+    timeZone: timeZone ?? undefined,
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 /** 'YYYY-MM' for a date in the browser's timezone (defaults to now). */
 export function monthKey(date: Date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
