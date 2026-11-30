@@ -1,6 +1,8 @@
 // Savings Goals API client. Amounts are THB; `saved` is updated by the user.
 import { apiFetch } from './api'
 import { getAccessToken } from './auth'
+import { formatTHB } from './format'
+import { dateLocale, t } from './i18n'
 
 export interface Goal {
   id: string
@@ -63,4 +65,28 @@ export function goalPlan(
     (end.getDate() > start.getDate() ? 1 : 0)
   const monthsLeft = Math.max(whole, 1)
   return { remaining, monthsLeft, perMonth: Math.ceil(remaining / monthsLeft), overdue: false }
+}
+
+/** A goal deadline ('YYYY-MM-DD') as "1 Mar 2027". */
+export function formatDeadline(date: string): string {
+  const [y, m, d] = date.split('-').map(Number)
+  return new Date(y, m - 1, d).toLocaleDateString(dateLocale(), {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+/** One line under a goal's progress bar: what's left and what it takes. */
+export function goalPlanLine(goal: Pick<Goal, 'target' | 'saved' | 'deadline'>): string {
+  const plan = goalPlan(goal)
+  if (plan.remaining === 0) return t('Goal reached')
+  const remaining = formatTHB(plan.remaining)
+  if (!goal.deadline) return t('{amount} to go', { amount: remaining })
+  if (plan.overdue) {
+    return t('{amount} to go · due {date}', { amount: remaining, date: formatDeadline(goal.deadline) })
+  }
+  const months =
+    plan.monthsLeft === 1 ? t('1 month left') : t('{n} months left', { n: plan.monthsLeft ?? 0 })
+  return `${months} · ${t('{amount}/mo', { amount: formatTHB(plan.perMonth ?? 0) })}`
 }

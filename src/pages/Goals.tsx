@@ -12,36 +12,13 @@ import { ApiError } from '@/lib/api'
 import {
   createGoal,
   deleteGoal,
-  goalPlan,
+  goalPlanLine,
   listGoals,
   updateGoal,
   type Goal,
 } from '@/lib/goals'
 import { formatTHB } from '@/lib/format'
-import { dateLocale, t } from '@/lib/i18n'
-
-function formatDeadline(date: string): string {
-  const [y, m, d] = date.split('-').map(Number)
-  return new Date(y, m - 1, d).toLocaleDateString(dateLocale(), {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  })
-}
-
-/** One line under the progress bar: what's left and what it takes. */
-function planLine(goal: Goal): string {
-  const plan = goalPlan(goal)
-  if (plan.remaining === 0) return t('Goal reached')
-  const remaining = formatTHB(plan.remaining)
-  if (!goal.deadline) return t('{amount} to go', { amount: remaining })
-  if (plan.overdue) {
-    return t('{amount} to go · due {date}', { amount: remaining, date: formatDeadline(goal.deadline) })
-  }
-  const months =
-    plan.monthsLeft === 1 ? t('1 month left') : t('{n} months left', { n: plan.monthsLeft ?? 0 })
-  return `${months} · ${t('{amount}/mo', { amount: formatTHB(plan.perMonth ?? 0) })}`
-}
+import { t } from '@/lib/i18n'
 
 function GoalForm({
   initial,
@@ -196,7 +173,7 @@ function GoalCard({ goal, onEdit }: { goal: Goal; onEdit: (g: Goal) => void }) {
       </p>
       {/* Progress toward a goal is always "good", so don't auto-tone it red. */}
       <ProgressBar value={goal.saved} max={goal.target} tone="brand" className="mt-3" />
-      <p className="tnum mt-2 text-xs text-[var(--color-muted)]">{planLine(goal)}</p>
+      <p className="tnum mt-2 text-xs text-[var(--color-muted)]">{goalPlanLine(goal)}</p>
     </button>
   )
 }

@@ -21,6 +21,12 @@ import {
   RecurringCard,
   SpendingTrendCard,
 } from '@/components/reports/ReportBreakdowns'
+import {
+  CompositionCard,
+  DebtsCard,
+  DividendsCard,
+  GoalsCard,
+} from '@/components/reports/ReportWealth'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ApiError } from '@/lib/api'
 import { formatDate, formatSignedTHB, formatTHB } from '@/lib/format'
@@ -304,8 +310,12 @@ export function Reports() {
   const spansYears = new Set(months.map((m) => m.month.slice(0, 4))).size > 1
   const chartData = months.map((m) => ({ ...m, label: monthLabel(m.month, spansYears) }))
   const net = report ? report.totalIncome - report.totalExpense : 0
-  const netWorthChange =
-    months.length > 1 ? months[months.length - 1].netWorth - months[0].netWorth : null
+  // Since the start of the range; an older server only has month-ends.
+  const netWorthChange = report?.opening
+    ? (months[months.length - 1]?.netWorth ?? 0) - report.opening.netWorth
+    : months.length > 1
+      ? months[months.length - 1].netWorth - months[0].netWorth
+      : null
   const hasActivity = report !== null && (report.totalIncome > 0 || report.totalExpense > 0)
 
   const previous = report?.previous
@@ -471,6 +481,16 @@ export function Reports() {
             </CardBody>
           </Card>
 
+          {report.opening && (
+            <CompositionCard
+              months={months}
+              labels={chartData.map((m) => m.label)}
+              opening={report.opening}
+            />
+          )}
+
+          {report.debts.length > 0 && <DebtsCard debts={report.debts} />}
+
           {!hasActivity && (
             <Card>
               <CardBody className="flex flex-col items-center gap-3 py-10 text-center">
@@ -600,6 +620,10 @@ export function Reports() {
               </CardBody>
             </Card>
           )}
+
+          {report.dividends.count > 0 && <DividendsCard dividends={report.dividends} />}
+
+          {report.goals.length > 0 && <GoalsCard goals={report.goals} />}
 
           {/* Income vs expense per month */}
           {hasActivity && (
