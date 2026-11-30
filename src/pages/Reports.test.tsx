@@ -13,6 +13,8 @@ vi.mock('@/lib/reports', async (importOriginal) => ({
 
 const report: Report = {
   range: '3M',
+  from: '2026-05-01',
+  to: '2026-07-20',
   months: [
     { month: '2026-05', income: 65000, expense: 40000, netWorth: 900000 },
     { month: '2026-06', income: 65000, expense: 45000, netWorth: 920000 },
@@ -20,9 +22,18 @@ const report: Report = {
   ],
   totalIncome: 197400,
   totalExpense: 100000,
+  previous: { from: '2026-02-01', to: '2026-04-20', totalIncome: 180000, totalExpense: 125000 },
   spendingByCategory: [
-    { categoryId: 'home', name: 'Home, Rent', icon: null, color: '#8b5cf6', amount: 75000 },
-    { categoryId: 'food', name: 'Food', icon: null, color: '#f59e0b', amount: 25000 },
+    { categoryId: 'home', name: 'Home, Rent', icon: null, color: '#8b5cf6', amount: 75000, previousAmount: 60000 },
+    { categoryId: 'food', name: 'Food', icon: null, color: '#f59e0b', amount: 25000, previousAmount: 0 },
+  ],
+  incomeByCategory: [
+    { categoryId: 'salary', name: 'Salary', icon: null, color: '#10b981', amount: 195000, previousAmount: 180000 },
+    { categoryId: null, name: 'Uncategorized', icon: null, color: null, amount: 2400, previousAmount: 0 },
+  ],
+  topExpenses: [
+    { id: 'tx1', date: '2026-05-01T05:00:00Z', amount: 25000, note: 'May rent', categoryId: 'home', categoryName: 'Home, Rent', icon: 'Home', color: '#8b5cf6', accountName: 'KBank' },
+    { id: 'tx2', date: '2026-06-03T05:00:00Z', amount: 3200, note: null, categoryId: 'food', categoryName: 'Food', icon: null, color: null, accountName: null },
   ],
 }
 
@@ -37,6 +48,10 @@ describe('reportToCsv', () => {
       'Category,Spent (THB)',
       '"Home, Rent",75000',
       'Food,25000',
+      '',
+      'Category,Earned (THB)',
+      'Salary,195000',
+      'Uncategorized,2400',
     ])
   })
 })
@@ -76,16 +91,66 @@ describe('Reports page', () => {
   it('says so when nothing was recorded in the period', async () => {
     vi.mocked(api.getReport).mockResolvedValue({
       range: '1M',
+      from: '2026-07-01',
+      to: '2026-07-20',
       months: [{ month: '2026-07', income: 0, expense: 0, netWorth: 50000 }],
       totalIncome: 0,
       totalExpense: 0,
+      previous: { from: '2026-06-01', to: '2026-06-20', totalIncome: 0, totalExpense: 0 },
       spendingByCategory: [],
+      incomeByCategory: [],
+      topExpenses: [],
     })
     render(<Reports />)
 
     expect(await screen.findByText(/no income or spending recorded/i)).toBeInTheDocument()
     expect(screen.getByText('฿50,000')).toBeInTheDocument()
     expect(screen.queryByText(/spending by category/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/savings rate/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/changes are against/i)).not.toBeInTheDocument()
+  })
+
+  it('compares with the previous period and shows the savings rate and averages', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    render(<Reports />)
+    await screen.findByText('฿197,400')
+
+    // Income 197,400 vs 180,000 → +10% (good); expense 100,000 vs 125,000 → −20% (good).
+    const income = screen.getByText('+10%')
+    expect(income).toHaveClass('text-[var(--color-gain)]')
+    expect(screen.getByText('-20%')).toHaveClass('text-[var(--color-gain)]')
+    expect(screen.getByText(/changes are against/i)).toBeInTheDocument()
+
+    // 97,400 / 197,400 ≈ 49%.
+    expect(screen.getByText('49%')).toBeInTheDocument()
+    // 1 May – 20 Jul is 81 days: 100,000 / 81 ≈ ฿1,235 a day.
+    expect(screen.getByText('฿1,235')).toBeInTheDocument()
+  })
+
+  it('marks category changes, with spending up shown as bad', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    render(<Reports />)
+    await screen.findByText('฿197,400')
+
+    // Home: 75,000 vs 60,000 → +25%, a rise in spending.
+    expect(screen.getByText('+25%')).toHaveClass('text-[var(--color-loss)]')
+    // Food had nothing last period; so did the uncategorized income.
+    expect(screen.getAllByText('First time')).toHaveLength(2)
+    // Income: salary up 8% is good.
+    expect(screen.getByText('+8%')).toHaveClass('text-[var(--color-gain)]')
+    expect(screen.getByText('Income by category')).toBeInTheDocument()
+    expect(screen.getByText('Uncategorized')).toBeInTheDocument()
+  })
+
+  it('lists the largest expenses, falling back to the category name', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    render(<Reports />)
+    await screen.findByText('Largest expenses')
+
+    expect(screen.getByText('May rent')).toBeInTheDocument()
+    expect(screen.getByText(/Home, Rent · KBank ·/)).toBeInTheDocument()
+    expect(screen.getAllByText('Food').length).toBeGreaterThan(1) // breakdown + row title
+    expect(screen.getByText('฿3,200')).toBeInTheDocument()
   })
 
   it('exports CSV without revoking the download URL before the browser reads it', async () => {
