@@ -562,6 +562,28 @@ export const th: Record<string, string> = {
   'In account': 'ในบัญชี',
   'In category': 'ในหมวดหมู่',
   'With label': 'มีป้ายกำกับ',
+  'Net worth breakdown': 'องค์ประกอบความมั่งคั่งสุทธิ',
+  'Cash & bank': 'เงินสดและเงินฝาก',
+  'Changes since the start of the period. Investments use today’s prices for every month.':
+    'การเปลี่ยนแปลงนับจากต้นช่วง การลงทุนใช้ราคาวันนี้กับทุกเดือน',
+  'Debt paydown': 'การลดหนี้',
+  '{amount} paid': 'ลดลง {amount}',
+  '{amount} more owed': 'หนี้เพิ่ม {amount}',
+  '{pct}% of {amount} paid off': 'ชำระแล้ว {pct}% ของ {amount}',
+  Received: 'ได้รับสุทธิ',
+  '1 payment': '1 ครั้ง',
+  '{n} payments': '{n} ครั้ง',
+  '{n} in another currency left out: no exchange rate right now.':
+    'ไม่ได้นับ {n} รายการในสกุลเงินอื่น เพราะยังไม่มีอัตราแลกเปลี่ยน',
+  'USD converted at ฿{rate}.': 'แปลง USD ที่ ฿{rate}',
+  'View all': 'ดูทั้งหมด',
+  'Net worth breakdown by month': 'องค์ประกอบความมั่งคั่งสุทธิรายเดือน',
+  '{n} foreign accounts or holdings left out: no exchange rate right now.':
+    'ไม่ได้นับบัญชีหรือสินทรัพย์ต่างประเทศ {n} รายการ เพราะยังไม่มีอัตราแลกเปลี่ยน',
+  'From your Portfolio dividend records. Dividends you also log as income appear in Income too.':
+    'มาจากเงินปันผลที่บันทึกในพอร์ต ถ้าบันทึกเป็นรายรับด้วย จะปรากฏในรายรับอีกครั้ง',
+  'Goals show where they stand today, whatever the period.':
+    'เป้าหมายแสดงสถานะ ณ วันนี้ ไม่ขึ้นกับช่วงเวลาที่เลือก',
   'Unknown label': 'ป้ายกำกับที่ไม่พบ',
   From: 'จาก',
   To: 'ถึง',

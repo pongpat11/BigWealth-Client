@@ -670,9 +670,18 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
     )
     const prevFrom = dayKey(prevStart)
     const prevTo = dayKey(prevEnd)
-    const months = keys.map((month) => ({ month, income: 0, expense: 0, netWorth: 0 }))
+    const months = keys.map((month) => ({
+      month, income: 0, expense: 0, netWorth: 0, assets: 0, investments: 0, debts: 0,
+    }))
     const byKey = new Map(months.map((m) => [m.month, m]))
-    const flow = new Map<string, number>()
+    // Per account and month, as the server walks each account back.
+    const flow = new Map<string, Map<string, number>>()
+    const addFlow = (accountId: string | null, k: string, v: number) => {
+      if (!accountId) return
+      const m = flow.get(accountId) ?? new Map<string, number>()
+      m.set(k, (m.get(k) ?? 0) + v)
+      flow.set(accountId, m)
+    }
     const prevByCat = new Map<string, number>()
     const previous = { from: prevFrom, to: prevTo, totalIncome: 0, totalExpense: 0 }
     // THB income / expenses in the range up to today, as the server counts them.
@@ -686,15 +695,13 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         // accounts; to/from nowhere it moves net worth.
         const from = accounts.find((a) => a.id === t.accountId)
         const to = accounts.find((a) => a.id === t.toAccountId)
-        let f = 0
-        if (from && from.currency === t.currency) f -= t.amount
-        if (to && to.currency === t.currency) f += t.amount
-        if (f !== 0) flow.set(k, (flow.get(k) ?? 0) + f)
+        if (from && from.currency === t.currency) addFlow(from.id, k, -t.amount)
+        if (to && to.currency === t.currency) addFlow(to.id, k, t.amount)
         continue
       }
       const signed = t.type === 'income' ? t.amount : -t.amount
       const acc = accounts.find((a) => a.id === t.accountId)
-      if (acc && acc.currency === t.currency) flow.set(k, (flow.get(k) ?? 0) + signed)
+      if (acc && acc.currency === t.currency) addFlow(acc.id, k, signed)
       if (t.currency !== 'THB') continue
       const root = rootCategoryId(t.categoryId)
       // Seed rows may sit on a sub-category directly; the server keeps the
@@ -714,14 +721,41 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       else bucket.expense += t.amount
       counted.push({ t, root, sub, month: keys.indexOf(k) })
     }
-    // Walk back from today's net worth, as the server does.
-    let netWorth = accounts
-      .map(withCurrentBalance)
-      .reduce((s, a) => s + (a.type === 'debt' ? -a.currentBalance : a.currentBalance), 0)
-    for (const m of [...months].reverse()) {
-      m.netWorth = netWorth
-      netWorth -= flow.get(m.month) ?? 0
+    // Walk each account back from today's value, as the server does.
+    const opening = { assets: 0, investments: 0, debts: 0, netWorth: 0 }
+    const debts: Report['debts'] = []
+    for (const a of accounts.map(withCurrentBalance)) {
+      const flows = flow.get(a.id) ?? new Map<string, number>()
+      let value = a.type === 'debt' ? -a.currentBalance : a.currentBalance
+      const add = (w: typeof opening, v: number) => {
+        if (a.type === 'debt') w.debts -= v
+        else if (a.type === 'investment') w.investments += v
+        else w.assets += v
+      }
+      const closing = value
+      for (let i = months.length - 1; i >= 0; i--) {
+        add(months[i], value)
+        value -= flows.get(months[i].month) ?? 0
+      }
+      add(opening, value)
+      if (a.type === 'debt') {
+        debts.push({
+          accountId: a.id, name: a.name, opening: -value, closing: -closing,
+          originalAmount: a.originalAmount ?? null, interestRate: a.interestRate ?? null,
+        })
+      }
     }
+    for (const w of [...months, opening]) w.netWorth = w.assets + w.investments - w.debts
+    const paidDividends = dividendRows.filter((d) => d.payDate >= `${keys[0]}-01` && d.payDate <= dayKey(today))
+    const symbols = new Map<string, { symbol: string; count: number; netTHB: number }>()
+    for (const d of paidDividends) {
+      const row = symbols.get(d.symbol) ?? { symbol: d.symbol, count: 0, netTHB: 0 }
+      row.count += 1
+      row.netTHB += (d.gross - d.withholdingTax) * thbFactor(d.currency)
+      symbols.set(d.symbol, row)
+    }
+    const grossTHB = paidDividends.reduce((s, d) => s + d.gross * thbFactor(d.currency), 0)
+    const taxTHB = paidDividends.reduce((s, d) => s + d.withholdingTax * thbFactor(d.currency), 0)
     const breakdown = (type: 'income' | 'expense') => {
       const rows = new Map<string | null, { amount: number; monthly: number[]; subs: Map<string | null, number> }>()
       for (const { t, root, sub, month } of counted) {
@@ -823,6 +857,19 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         })
         .sort((a, b) => b.amount - a.amount),
       spendingByLabel: [...byLabel.values()].sort((a, b) => b.amount - a.amount),
+      opening,
+      unconvertedCount: 0,
+      debts: debts.sort((a, b) => b.closing - a.closing),
+      dividends: {
+        count: paidDividends.length,
+        grossTHB,
+        taxTHB,
+        netTHB: grossTHB - taxTHB,
+        unconvertedCount: 0,
+        fxRate: paidDividends.some((d) => d.currency !== 'THB') ? MOCK_USD_THB : null,
+        bySymbol: [...symbols.values()].sort((a, b) => b.netTHB - a.netTHB),
+      },
+      goals: goals.map((g) => ({ id: g.id, name: g.name, target: g.target, saved: g.saved, deadline: g.deadline })),
     }
     return report as T
   }

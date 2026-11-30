@@ -9,7 +9,10 @@ export interface MonthCashFlow {
 }
 
 export interface DashboardSummary {
-  /** Σ account currentBalance (debt negative). Raw-summed across currencies. */
+  /**
+   * Assets − debts in THB: foreign accounts and holdings at today's rate (left
+   * out when there is none), plus holdings in no account.
+   */
   netWorth: number
   totalAssets: number
   /** Positive figure. */

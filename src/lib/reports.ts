@@ -13,6 +13,44 @@ export interface ReportMonth {
   expense: number
   /** Month-end net worth, reconstructed from account transactions. */
   netWorth: number
+  /** What it is made of: netWorth = assets + investments − debts. */
+  assets: number
+  investments: number
+  /** Owed on debt accounts (positive). */
+  debts: number
+}
+
+export type ReportWealth = Pick<ReportMonth, 'netWorth' | 'assets' | 'investments' | 'debts'>
+
+export interface ReportDebt {
+  accountId: string
+  name: string
+  /** Owed at the start of the range and at its end. */
+  opening: number
+  closing: number
+  originalAmount: number | null
+  interestRate: number | null
+}
+
+export interface ReportDividends {
+  count: number
+  /** THB, converted at today's rate where needed. */
+  grossTHB: number
+  taxTHB: number
+  netTHB: number
+  /** Left out of the THB totals for want of a rate. */
+  unconvertedCount: number
+  fxRate: number | null
+  /** netTHB is null when none of the symbol's payments could be converted. */
+  bySymbol: { symbol: string; count: number; netTHB: number | null }[]
+}
+
+export interface ReportGoal {
+  id: string
+  name: string
+  target: number
+  saved: number
+  deadline: string | null
 }
 
 export interface ReportCategory {
@@ -99,6 +137,14 @@ export interface Report {
   spendingByAccount: ReportAccount[] // largest first
   /** A row can carry several labels, so these may add up to more than the total. */
   spendingByLabel: ReportLabel[] // largest first
+  /** Net worth and its parts at the start of the range; null from an older server. */
+  opening: ReportWealth | null
+  /** Foreign accounts and holdings left out of net worth for want of a rate. */
+  unconvertedCount: number
+  debts: ReportDebt[]
+  dividends: ReportDividends
+  /** As they stand today (saved amounts have no history). */
+  goals: ReportGoal[]
 }
 
 /** Days from `from` to `to`, both counted. */
@@ -117,7 +163,9 @@ type BaseCategory = Omit<ReportCategory, 'previousAmount' | 'monthly' | 'subcate
   Partial<Pick<ReportCategory, 'previousAmount' | 'monthly' | 'subcategories'>>
 
 /** The fields a server from before the period comparison already sent. */
-type BaseReport = Pick<Report, 'range' | 'months' | 'totalIncome' | 'totalExpense'> & {
+type BaseReport = Pick<Report, 'range' | 'totalIncome' | 'totalExpense'> & {
+  months: (Omit<ReportMonth, 'assets' | 'investments' | 'debts'> &
+    Partial<Pick<ReportMonth, 'assets' | 'investments' | 'debts'>>)[]
   spendingByCategory: BaseCategory[]
   incomeByCategory?: BaseCategory[]
 }
@@ -131,7 +179,7 @@ function localDateKey(d: Date): string {
  * comparisons) if the client is deployed first.
  */
 export function normalizeReport(
-  data: BaseReport & Omit<Partial<Report>, 'spendingByCategory' | 'incomeByCategory'>,
+  data: BaseReport & Omit<Partial<Report>, 'months' | 'spendingByCategory' | 'incomeByCategory'>,
 ): Report {
   const from = data.from ?? `${data.months[0]?.month ?? localDateKey(new Date()).slice(0, 7)}-01`
   const to = data.to ?? localDateKey(new Date())
@@ -155,6 +203,21 @@ export function normalizeReport(
     budgets: (data.budgets ?? []).map((b) => ({ ...b, months: b.months ?? data.months.length })),
     spendingByAccount: data.spendingByAccount ?? [],
     spendingByLabel: data.spendingByLabel ?? [],
+    // Without `opening` the parts are unknown: the breakdown is left out.
+    months: data.months.map((m) => ({ assets: 0, investments: 0, debts: 0, ...m })),
+    opening: data.opening ?? null,
+    unconvertedCount: data.unconvertedCount ?? 0,
+    debts: data.debts ?? [],
+    dividends: data.dividends ?? {
+      count: 0,
+      grossTHB: 0,
+      taxTHB: 0,
+      netTHB: 0,
+      unconvertedCount: 0,
+      fxRate: null,
+      bySymbol: [],
+    },
+    goals: data.goals ?? [],
   }
 }
 
