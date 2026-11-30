@@ -134,6 +134,16 @@ export async function deleteTransaction(id: string): Promise<void> {
   await apiFetch<void>(`/transactions/${id}`, { method: 'DELETE', ...auth() })
 }
 
+/** Delete many at once (multi-select). Returns how many the server removed. */
+export async function deleteTransactions(ids: string[]): Promise<number> {
+  const { deleted } = await apiFetch<{ deleted: number }>('/transactions/delete', {
+    method: 'POST',
+    body: { ids },
+    ...auth(),
+  })
+  return deleted
+}
+
 /** Lucide icon name shown for transfers (they have no category). */
 export const TRANSFER_ICON = 'ArrowLeftRight'
 export const TRANSFER_COLOR = '#0ea5e9'

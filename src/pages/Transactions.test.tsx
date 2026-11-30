@@ -16,6 +16,7 @@ vi.mock('@/lib/transactions', async (importOriginal) => ({
   createTransaction: vi.fn(),
   updateTransaction: vi.fn(),
   deleteTransaction: vi.fn(),
+  deleteTransactions: vi.fn(),
 }))
 
 vi.mock('@/lib/labels', () => ({ listLabels: vi.fn() }))
@@ -183,6 +184,40 @@ describe('Transactions page', () => {
     await user.click(screen.getByRole('button', { name: /dismiss/i }))
 
     await waitFor(() => expect(api.deleteTransaction).toHaveBeenCalledWith('1'))
+  })
+
+  it('deletes several selected transactions at once, with Undo', async () => {
+    const second = { ...sample, id: '2', note: 'Coffee' }
+    const third = { ...sample, id: '3', note: 'Taxi' }
+    vi.mocked(api.listTransactionPage).mockResolvedValue(page([sample, second, third]))
+    vi.mocked(api.deleteTransactions).mockResolvedValue(2)
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: /select transactions/i }))
+    await user.click(screen.getByRole('checkbox', { name: /lunch — som tam/i }))
+    await user.click(screen.getByRole('checkbox', { name: /coffee/i }))
+    // Select mode doesn't open the editor.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByText('2 selected')).toBeInTheDocument()
+
+    // Undo puts both back without calling the API.
+    await user.click(screen.getByRole('button', { name: /delete selected/i }))
+    expect(screen.queryByText('Coffee')).not.toBeInTheDocument()
+    expect(screen.getByText('Taxi')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /undo/i }))
+    expect(screen.getByText('Coffee')).toBeInTheDocument()
+    expect(api.deleteTransactions).not.toHaveBeenCalled()
+
+    // Select all, delete, and let it go through.
+    await user.click(screen.getByRole('button', { name: /select transactions/i }))
+    await user.click(screen.getByRole('button', { name: /select all/i }))
+    expect(screen.getByText('3 selected')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /delete selected/i }))
+    expect(screen.getByText('3 transactions deleted')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /dismiss/i }))
+    await waitFor(() => expect(api.deleteTransactions).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(api.deleteTransactions).mock.calls[0][0].sort()).toEqual(['1', '2', '3'])
   })
 
   it('closes the edit sheet with Escape', async () => {

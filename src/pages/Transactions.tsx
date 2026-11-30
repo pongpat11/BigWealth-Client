@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Plus, Repeat, Search, SlidersHorizontal, Upload } from 'lucide-react'
+import { Check, ListChecks, Plus, Repeat, Search, SlidersHorizontal, Trash2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -27,6 +27,7 @@ import { listLabels, type Label } from '@/lib/labels'
 import {
   createTransaction,
   deleteTransaction,
+  deleteTransactions,
   listTransactionPage,
   transferRoute,
   updateTransaction,
@@ -474,9 +475,15 @@ function TransactionRow({
   tx,
   onEdit,
   viewAccountId,
+  selecting = false,
+  selected = false,
 }: {
   tx: Transaction
+  /** Tapping the row: opens the editor, or toggles the row in select mode. */
   onEdit: (t: Transaction) => void
+  /** Multi-select mode: rows show a checkbox instead of opening the editor. */
+  selecting?: boolean
+  selected?: boolean
   /** The account the list is filtered to, if any: gives a transfer its direction. */
   viewAccountId?: string
 }) {
@@ -498,8 +505,22 @@ function TransactionRow({
     <button
       type="button"
       onClick={() => onEdit(tx)}
+      {...(selecting && { role: 'checkbox', 'aria-checked': selected })}
       className="flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-[var(--color-canvas)]"
     >
+      {selecting && (
+        <span
+          aria-hidden
+          className={
+            'flex size-5 shrink-0 items-center justify-center rounded-md border-2 transition-colors ' +
+            (selected
+              ? 'border-brand-600 bg-brand-600 text-white'
+              : 'border-[var(--color-line)] bg-[var(--color-surface)]')
+          }
+        >
+          {selected && <Check size={14} strokeWidth={3} />}
+        </span>
+      )}
       <span
         className="flex size-9 shrink-0 items-center justify-center rounded-full"
         style={{ backgroundColor: (color ?? FALLBACK_COLOR) + '20', color: color ?? '#64748b' }}
@@ -624,6 +645,9 @@ export function Transactions() {
   const [search, setSearch] = useState(q)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [categories, setCategories] = useState<Category[]>([])
+  // Multi-select: pick several rows, then delete them in one go.
+  const [selecting, setSelecting] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
 
   const filters = useMemo<TransactionFilters>(
     () => ({
@@ -642,6 +666,8 @@ export function Transactions() {
   const isFiltered = Boolean(type || q || panelFilterCount)
 
   function setParam(key: string, value: string) {
+    // A new view: drop the selection so hidden rows can't be deleted by accident.
+    setSelectedIds(new Set())
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev)
@@ -720,6 +746,7 @@ export function Transactions() {
 
   function clearFilters() {
     setSearch('')
+    setSelectedIds(new Set())
     setParams({}, { replace: true })
   }
 
@@ -764,6 +791,45 @@ export function Transactions() {
     })
   }
 
+  function exitSelecting() {
+    setSelecting(false)
+    setSelectedIds(new Set())
+  }
+
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  // Only rows still on screen count (one may have been deleted elsewhere).
+  const selectedRows = (items ?? []).filter((tx) => selectedIds.has(tx.id))
+  const allSelected = items !== null && items.length > 0 && selectedRows.length === items.length
+
+  function handleDeleteSelected() {
+    const rows = selectedRows
+    if (rows.length === 0) return
+    const ids = new Set(rows.map((tx) => tx.id))
+    exitSelecting()
+    undoable.remove({
+      message:
+        rows.length === 1
+          ? t('Transaction deleted')
+          : t('{count} transactions deleted', { count: rows.length }),
+      hide: () => setItems((prev) => (prev ?? []).filter((tx) => !ids.has(tx.id))),
+      restore: () =>
+        setItems((prev) =>
+          [...(prev ?? []).filter((tx) => !ids.has(tx.id)), ...rows].sort((a, b) =>
+            b.date.localeCompare(a.date),
+          ),
+        ),
+      commit: () => deleteTransactions([...ids]),
+    })
+  }
+
   const topLevelCategories = categories.filter((c) => !c.parentId)
 
   return (
@@ -772,6 +838,22 @@ export function Transactions() {
         title={t('Transactions')}
         action={
           <div className="flex gap-2">
+            {selecting ? (
+              <Button size="sm" variant="secondary" onClick={exitSelecting}>
+                {t('Done')}
+              </Button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSelecting(true)}
+                disabled={!items || items.length === 0}
+                aria-label={t('Select transactions')}
+                title={t('Select transactions')}
+                className="inline-flex h-8 items-center justify-center rounded-xl border border-[var(--color-line)] bg-[var(--color-canvas)] px-2.5 text-[var(--color-ink)] hover:bg-[var(--color-line)] disabled:opacity-40"
+              >
+                <ListChecks size={16} aria-hidden />
+              </button>
+            )}
             <Link
               to="/transactions/import"
               className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--color-line)] bg-[var(--color-canvas)] px-3 text-xs font-medium text-[var(--color-ink)] hover:bg-[var(--color-line)]"
@@ -943,6 +1025,36 @@ export function Transactions() {
         )}
       </div>
 
+      {selecting && items !== null && items.length > 0 && (
+        <div
+          role="toolbar"
+          aria-label={t('Select transactions')}
+          className="sticky top-2 z-20 flex items-center gap-2 rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-2 pl-4 shadow-md"
+        >
+          <p className="tnum min-w-0 flex-1 text-sm font-semibold text-[var(--color-ink)]" aria-live="polite">
+            {t('{count} selected', { count: selectedRows.length })}
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              setSelectedIds(allSelected ? new Set() : new Set(items.map((tx) => tx.id)))
+            }
+            className="h-9 shrink-0 rounded-xl px-3 text-sm font-medium text-brand-600 hover:bg-brand-500/10"
+          >
+            {allSelected ? t('Clear selection') : t('Select all')}
+          </button>
+          <button
+            type="button"
+            onClick={handleDeleteSelected}
+            disabled={selectedRows.length === 0}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--color-loss)] px-3 text-sm font-semibold text-white disabled:opacity-40"
+          >
+            <Trash2 size={16} aria-hidden />
+            {t('Delete selected')}
+          </button>
+        </div>
+      )}
+
       {error && (
         <Card>
           <CardBody>
@@ -996,7 +1108,13 @@ export function Transactions() {
                     key={tx.id}
                     tx={tx}
                     viewAccountId={accountId || undefined}
+                    selecting={selecting}
+                    selected={selectedIds.has(tx.id)}
                     onEdit={(t) => {
+                      if (selecting) {
+                        toggleSelected(t.id)
+                        return
+                      }
                       setEditing(t)
                       setFormOpen(true)
                     }}
