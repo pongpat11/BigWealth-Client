@@ -220,6 +220,66 @@ describe('Transactions page', () => {
     expect(vi.mocked(api.deleteTransactions).mock.calls[0][0].sort()).toEqual(['1', '2', '3'])
   })
 
+  it('keeps deleted rows hidden when the filters change before the delete is sent', async () => {
+    const income = { ...sample, id: '2', type: 'income' as const, note: 'Salary' }
+    vi.mocked(api.listTransactionPage).mockResolvedValue(page([sample, income]))
+    vi.mocked(api.deleteTransactions).mockResolvedValue(1)
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: /select transactions/i }))
+    await user.click(screen.getByRole('checkbox', { name: /lunch — som tam/i }))
+    await user.click(screen.getByRole('button', { name: /delete selected/i }))
+    // The server hasn't been told yet, so the next fetch still returns the row.
+    vi.mocked(api.listTransactionPage).mockResolvedValue(page([sample]))
+    await user.click(screen.getByRole('button', { name: /^expense$/i }))
+    await waitFor(() =>
+      expect(api.listTransactionPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: 'expense' }),
+      ),
+    )
+    expect(await screen.findByText(/no transactions match/i)).toBeInTheDocument()
+    expect(screen.queryByText(/lunch — som tam/i)).not.toBeInTheDocument()
+  })
+
+  it('Undo puts back only the rows the current view shows', async () => {
+    const income = { ...sample, id: '2', type: 'income' as const, note: 'Salary' }
+    vi.mocked(api.listTransactionPage).mockResolvedValue(page([sample, income]))
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: /select transactions/i }))
+    await user.click(screen.getByRole('button', { name: /select all/i }))
+    await user.click(screen.getByRole('button', { name: /delete selected/i }))
+    vi.mocked(api.listTransactionPage).mockResolvedValue(page([income]))
+    await user.click(screen.getByRole('button', { name: /^income$/i }))
+    await waitFor(() =>
+      expect(api.listTransactionPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: 'income' }),
+      ),
+    )
+    await user.click(screen.getByRole('button', { name: /undo/i }))
+    expect(await screen.findByText('Salary')).toBeInTheDocument()
+    expect(screen.queryByText(/lunch — som tam/i)).not.toBeInTheDocument()
+    expect(api.deleteTransactions).not.toHaveBeenCalled()
+  })
+
+  it('loads the next page instead of the empty state when a delete clears the loaded rows', async () => {
+    const older = { ...sample, id: '9', note: 'Older one' }
+    vi.mocked(api.listTransactionPage).mockImplementation(async (_f, cursor) =>
+      cursor ? page([older]) : page([sample], '1'),
+    )
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: /select transactions/i }))
+    await user.click(screen.getByRole('button', { name: /select all/i }))
+    await user.click(screen.getByRole('button', { name: /delete selected/i }))
+    expect(await screen.findByText('Older one')).toBeInTheDocument()
+    expect(screen.queryByText(/no transactions yet/i)).not.toBeInTheDocument()
+    expect(api.listTransactionPage).toHaveBeenLastCalledWith(expect.anything(), '1')
+  })
+
   it('closes the edit sheet with Escape', async () => {
     vi.mocked(api.listTransactionPage).mockResolvedValue(page([sample]))
     const user = userEvent.setup()

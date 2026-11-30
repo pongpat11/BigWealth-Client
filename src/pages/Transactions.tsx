@@ -690,6 +690,11 @@ export function Transactions() {
   // The filters the list currently shows; lets an in-flight "Load more" tell
   // that the view changed underneath it.
   const shownFilters = useRef(filters)
+  // Rows deleted on screen whose delete may not have reached the server yet
+  // (Undo window). A page fetched meanwhile would still contain them.
+  const pendingDeleteIds = useRef(new Set<string>())
+  const withoutPending = (rows: Transaction[]) =>
+    rows.filter((tx) => !pendingDeleteIds.current.has(tx.id))
 
   useEffect(() => {
     shownFilters.current = filters
@@ -697,7 +702,7 @@ export function Transactions() {
     listTransactionPage(filters)
       .then((page) => {
         if (!active) return
-        setItems(page.items)
+        setItems(withoutPending(page.items))
         setNextCursor(page.nextCursor)
         setError(null)
       })
@@ -734,7 +739,7 @@ export function Transactions() {
       const page = await listTransactionPage(requested, nextCursor)
       // Filters changed while this page was loading: it belongs to the old view.
       if (shownFilters.current !== requested) return
-      setItems((prev) => [...(prev ?? []), ...page.items])
+      setItems((prev) => [...(prev ?? []), ...withoutPending(page.items)])
       setNextCursor(page.nextCursor)
     } catch (err) {
       if (shownFilters.current !== requested) return
@@ -776,19 +781,38 @@ export function Transactions() {
 
   const undoable = useUndoableDelete()
 
-  function handleDelete(tx: Transaction) {
-    closeForm()
+  /**
+   * Take `rows` off the list with the Undo toast. Undo puts back only the rows
+   * the current view still shows (the filters may have changed meanwhile).
+   */
+  function removeRows(rows: Transaction[], message: string, commit: () => Promise<unknown>) {
+    const ids = new Set(rows.map((tx) => tx.id))
     undoable.remove({
-      message: t('Transaction deleted'),
-      hide: () => setItems((prev) => (prev ?? []).filter((t) => t.id !== tx.id)),
-      restore: () =>
+      message,
+      hide: () => {
+        ids.forEach((id) => pendingDeleteIds.current.add(id))
+        const remaining = (items ?? []).filter((tx) => !ids.has(tx.id))
+        setItems(remaining)
+        // Emptied the loaded rows while more exist: fetch the next page rather
+        // than claim there are no transactions.
+        if (remaining.length === 0 && nextCursor) void loadMore()
+      },
+      restore: () => {
+        ids.forEach((id) => pendingDeleteIds.current.delete(id))
+        const back = rows.filter((tx) => matchesFilters(tx, shownFilters.current))
         setItems((prev) =>
-          [...(prev ?? []).filter((t) => t.id !== tx.id), tx].sort((a, b) =>
+          [...(prev ?? []).filter((tx) => !ids.has(tx.id)), ...back].sort((a, b) =>
             b.date.localeCompare(a.date),
           ),
-        ),
-      commit: () => deleteTransaction(tx.id),
+        )
+      },
+      commit,
     })
+  }
+
+  function handleDelete(tx: Transaction) {
+    closeForm()
+    removeRows([tx], t('Transaction deleted'), () => deleteTransaction(tx.id))
   }
 
   function exitSelecting() {
@@ -812,22 +836,14 @@ export function Transactions() {
   function handleDeleteSelected() {
     const rows = selectedRows
     if (rows.length === 0) return
-    const ids = new Set(rows.map((tx) => tx.id))
     exitSelecting()
-    undoable.remove({
-      message:
-        rows.length === 1
-          ? t('Transaction deleted')
-          : t('{count} transactions deleted', { count: rows.length }),
-      hide: () => setItems((prev) => (prev ?? []).filter((tx) => !ids.has(tx.id))),
-      restore: () =>
-        setItems((prev) =>
-          [...(prev ?? []).filter((tx) => !ids.has(tx.id)), ...rows].sort((a, b) =>
-            b.date.localeCompare(a.date),
-          ),
-        ),
-      commit: () => deleteTransactions([...ids]),
-    })
+    removeRows(
+      rows,
+      rows.length === 1
+        ? t('Transaction deleted')
+        : t('{count} transactions deleted', { count: rows.length }),
+      () => deleteTransactions(rows.map((tx) => tx.id)),
+    )
   }
 
   const topLevelCategories = categories.filter((c) => !c.parentId)
@@ -1073,7 +1089,7 @@ export function Transactions() {
         </Card>
       )}
 
-      {items !== null && items.length === 0 && (
+      {items !== null && items.length === 0 && !nextCursor && (
         <Card>
           <CardBody className="space-y-2">
             <p className="text-sm text-[var(--color-muted)]">
