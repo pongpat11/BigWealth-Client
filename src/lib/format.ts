@@ -109,7 +109,10 @@ export function formatDateTime(iso: string, timeZone?: string | null): string {
   })
 }
 
-/** Time only in a specific timezone, e.g. "12:30". */
+/**
+ * Time only in a specific timezone, in the same clock style as `formatDateTime`
+ * (e.g. "14:05" in Thai, "02:05 PM" in English).
+ */
 export function formatTime(iso: string, timeZone?: string | null): string {
   return new Date(iso).toLocaleTimeString(dateLocale(), {
     timeZone: timeZone ?? undefined,

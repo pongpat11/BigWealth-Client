@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
 import { CATEGORY_PALETTE, categoryColor } from '@/lib/categoryColor'
 import { Plus } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
@@ -221,19 +229,136 @@ function AddSubCategoryRow({
   )
 }
 
+/**
+ * Inline rename for one category: Enter or blur saves, Esc cancels. Refs guard
+ * against a second save while one is in flight and against the blur that can
+ * fire as the input unmounts after Esc or a finished save.
+ */
+function useInlineRename(category: Category, onChanged: (c: Category) => void) {
+  const [renaming, setRenaming] = useState(false)
+  const [name, setName] = useState(category.name)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const savingRef = useRef(false)
+  const closedRef = useRef(true)
+
+  function start() {
+    closedRef.current = false
+    setName(category.name)
+    setError(null)
+    setRenaming(true)
+  }
+
+  function cancel() {
+    closedRef.current = true
+    setRenaming(false)
+    setName(category.name)
+    setError(null)
+  }
+
+  async function commit() {
+    if (savingRef.current || closedRef.current) return
+    const next = name.trim()
+    if (!next || next === category.name) {
+      cancel()
+      return
+    }
+    savingRef.current = true
+    setSaving(true)
+    setError(null)
+    try {
+      const updated = await updateCategory(category.id, { name: next })
+      closedRef.current = true
+      onChanged(updated)
+      setRenaming(false)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : t('Could not rename.'))
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
+
+  const inputProps = {
+    autoFocus: true,
+    value: name,
+    disabled: saving,
+    'aria-label': t('Rename {name}', { name: category.name }),
+    onChange: (e: ChangeEvent<HTMLInputElement>) => setName(e.target.value),
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'Enter') commit()
+      else if (e.key === 'Escape') cancel()
+    },
+    onBlur: commit,
+  }
+
+  return { renaming, error, start, inputProps }
+}
+
+function SubCategoryRow({
+  sub,
+  onChanged,
+  onDelete,
+}: {
+  sub: Category
+  onChanged: (c: Category) => void
+  onDelete: (c: Category) => void
+}) {
+  const rename = useInlineRename(sub, onChanged)
+
+  return (
+    <div className="pl-6">
+      <div className="flex min-h-9 items-center justify-between gap-2">
+        {rename.renaming ? (
+          <input
+            {...rename.inputProps}
+            className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] px-2 text-sm text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-brand-500"
+          />
+        ) : (
+          <span className="flex min-w-0 items-center gap-2 text-sm text-[var(--color-ink)]">
+            <span className="text-[var(--color-muted)]">•</span>
+            <span className="truncate">{sub.name}</span>
+          </span>
+        )}
+        {!sub.isDefault && (
+          <div className="flex shrink-0 items-center gap-1">
+            {!rename.renaming && (
+              <button
+                type="button"
+                onClick={rename.start}
+                aria-label={t('Rename {name}', { name: sub.name })}
+                className="h-9 rounded-xl px-2 text-xs font-medium text-brand-600 hover:bg-[var(--color-canvas)]"
+              >
+                {t('Rename')}
+              </button>
+            )}
+            <DeleteButton
+              label={t('Delete {name}', { name: sub.name })}
+              onClick={() => onDelete(sub)}
+              className="-mr-2"
+            />
+          </div>
+        )}
+      </div>
+      {rename.error && <p className="text-xs text-[var(--color-loss)]">{rename.error}</p>}
+    </div>
+  )
+}
+
 function CategoryGroup({
   category,
   children,
   onChanged,
+  onAdded,
   onDelete,
 }: {
   category: Category
   children: Category[]
   onChanged: (c: Category) => void
+  onAdded: (c: Category) => void
   onDelete: (c: Category) => void
 }) {
-  const [renaming, setRenaming] = useState(false)
-  const [name, setName] = useState(category.name)
+  const rename = useInlineRename(category, onChanged)
   const [addingSub, setAddingSub] = useState(false)
   const [pickingColor, setPickingColor] = useState(false)
   const [savingColor, setSavingColor] = useState(false)
@@ -254,21 +379,6 @@ function CategoryGroup({
       setError(err instanceof ApiError ? err.message : t('Could not save. Try again.'))
     } finally {
       setSavingColor(false)
-    }
-  }
-
-  async function handleRename() {
-    if (!name.trim() || name === category.name) {
-      setRenaming(false)
-      setName(category.name)
-      return
-    }
-    try {
-      const updated = await updateCategory(category.id, { name: name.trim() })
-      onChanged(updated)
-      setRenaming(false)
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('Could not rename.'))
     }
   }
 
@@ -297,13 +407,9 @@ function CategoryGroup({
                 <Icon name={category.icon ?? 'Tag'} size={14} aria-hidden />
               </button>
             )}
-            {renaming ? (
+            {rename.renaming ? (
               <input
-                autoFocus
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleRename()}
-                onBlur={handleRename}
+                {...rename.inputProps}
                 className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] px-2 text-sm font-semibold text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-brand-500"
               />
             ) : (
@@ -323,13 +429,15 @@ function CategoryGroup({
               >
                 {t('Colour')}
               </button>
-              <button
-                type="button"
-                onClick={() => setRenaming((v) => !v)}
-                className="h-9 rounded-xl px-2 text-xs font-medium text-brand-600 hover:bg-[var(--color-canvas)]"
-              >
-                {t('Rename')}
-              </button>
+              {!rename.renaming && (
+                <button
+                  type="button"
+                  onClick={rename.start}
+                  className="h-9 rounded-xl px-2 text-xs font-medium text-brand-600 hover:bg-[var(--color-canvas)]"
+                >
+                  {t('Rename')}
+                </button>
+              )}
               <DeleteButton
                 label={t('Delete {name}', { name: category.name })}
                 onClick={() => onDelete(category)}
@@ -343,24 +451,14 @@ function CategoryGroup({
           <ColorSwatches value={color} onPick={handleColor} disabled={savingColor} />
         )}
 
-        {error && <p className="text-xs text-[var(--color-loss)]">{error}</p>}
+        {(rename.error ?? error) && (
+          <p className="text-xs text-[var(--color-loss)]">{rename.error ?? error}</p>
+        )}
 
         {children.length > 0 && (
           <div className="space-y-1.5 pl-1">
             {children.map((sub) => (
-              <div key={sub.id} className="flex min-h-9 items-center justify-between gap-2 pl-6">
-                <span className="flex items-center gap-2 text-sm text-[var(--color-ink)]">
-                  <span className="text-[var(--color-muted)]">•</span>
-                  {sub.name}
-                </span>
-                {!sub.isDefault && (
-                  <DeleteButton
-                    label={t('Delete {name}', { name: sub.name })}
-                    onClick={() => onDelete(sub)}
-                    className="-mr-2"
-                  />
-                )}
-              </div>
+              <SubCategoryRow key={sub.id} sub={sub} onChanged={onChanged} onDelete={onDelete} />
             ))}
           </div>
         )}
@@ -369,7 +467,7 @@ function CategoryGroup({
           <AddSubCategoryRow
             parent={category}
             onSaved={(c) => {
-              onChanged(c)
+              onAdded(c)
               setAddingSub(false)
             }}
             onClose={() => setAddingSub(false)}
@@ -417,12 +515,16 @@ export function Categories() {
     }
   }, [items])
 
-  function upsert(updated: Category) {
-    setItems((prev) => {
-      const list = prev ?? []
-      const exists = list.some((c) => c.id === updated.id)
-      return exists ? list.map((c) => (c.id === updated.id ? updated : c)) : [...list, updated]
-    })
+  /**
+   * Swap in an edited category. Only touches rows still in the list, so an edit
+   * that finishes after the row was deleted doesn't bring it back.
+   */
+  function replace(updated: Category) {
+    setItems((prev) => (prev ?? []).map((c) => (c.id === updated.id ? updated : c)))
+  }
+
+  function add(created: Category) {
+    setItems((prev) => [...(prev ?? []), created])
   }
 
   const undoable = useUndoableDelete()
@@ -473,7 +575,7 @@ export function Categories() {
       {addingCategory && (
         <NewCategoryForm
           onSaved={(c) => {
-            upsert(c)
+            add(c)
             setAddingCategory(false)
           }}
           onClose={() => setAddingCategory(false)}
@@ -511,7 +613,8 @@ export function Categories() {
                     key={cat.id}
                     category={cat}
                     children={childrenOf(cat.id)}
-                    onChanged={upsert}
+                    onChanged={replace}
+                    onAdded={add}
                     onDelete={handleDelete}
                   />
                 ))}
@@ -538,7 +641,8 @@ export function Categories() {
                     key={cat.id}
                     category={cat}
                     children={childrenOf(cat.id)}
-                    onChanged={upsert}
+                    onChanged={replace}
+                    onAdded={add}
                     onDelete={handleDelete}
                   />
                 ))}

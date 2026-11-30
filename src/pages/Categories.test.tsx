@@ -127,6 +127,93 @@ describe('Categories page', () => {
     await waitFor(() => expect(api.deleteCategory).toHaveBeenCalledWith('freelance'))
   })
 
+  it('renames a custom sub-category', async () => {
+    const freelance = { ...restaurants, id: 'freelance', name: 'Freelance', parentId: 'side-hustle', isDefault: false }
+    vi.mocked(api.listCategories).mockResolvedValue([sideHustle, freelance])
+    vi.mocked(api.updateCategory).mockResolvedValue({ ...freelance, name: 'Consulting' })
+    const user = userEvent.setup()
+    render(<Categories />)
+
+    await user.click(await screen.findByRole('button', { name: 'Rename Freelance' }))
+    const input = screen.getByRole('textbox', { name: 'Rename Freelance' })
+    await user.clear(input)
+    await user.type(input, 'Consulting{Enter}')
+
+    await waitFor(() =>
+      expect(api.updateCategory).toHaveBeenCalledWith('freelance', { name: 'Consulting' }),
+    )
+    expect(await screen.findByText('Consulting')).toBeInTheDocument()
+    expect(screen.queryByText('Freelance')).not.toBeInTheDocument()
+  })
+
+  it('cancels a sub-category rename with Escape without saving', async () => {
+    const freelance = { ...restaurants, id: 'freelance', name: 'Freelance', parentId: 'side-hustle', isDefault: false }
+    vi.mocked(api.listCategories).mockResolvedValue([sideHustle, freelance])
+    const user = userEvent.setup()
+    render(<Categories />)
+
+    await user.click(await screen.findByRole('button', { name: 'Rename Freelance' }))
+    const input = screen.getByRole('textbox', { name: 'Rename Freelance' })
+    await user.clear(input)
+    await user.type(input, 'Oops{Escape}')
+
+    expect(screen.queryByRole('textbox', { name: 'Rename Freelance' })).not.toBeInTheDocument()
+    expect(screen.getByText('Freelance')).toBeInTheDocument()
+    await user.click(document.body)
+    expect(api.updateCategory).not.toHaveBeenCalled()
+  })
+
+  it('keeps the input open and shows the error when a rename fails', async () => {
+    const freelance = { ...restaurants, id: 'freelance', name: 'Freelance', parentId: 'side-hustle', isDefault: false }
+    vi.mocked(api.listCategories).mockResolvedValue([sideHustle, freelance])
+    vi.mocked(api.updateCategory).mockRejectedValue(new Error('boom'))
+    const user = userEvent.setup()
+    render(<Categories />)
+
+    await user.click(await screen.findByRole('button', { name: 'Rename Freelance' }))
+    const input = screen.getByRole('textbox', { name: 'Rename Freelance' })
+    await user.clear(input)
+    await user.type(input, 'Consulting{Enter}')
+
+    expect(await screen.findByText(/could not rename/i)).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Rename Freelance' })).toHaveValue('Consulting')
+    expect(api.updateCategory).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not call the API when a rename is left unchanged', async () => {
+    const freelance = { ...restaurants, id: 'freelance', name: 'Freelance', parentId: 'side-hustle', isDefault: false }
+    vi.mocked(api.listCategories).mockResolvedValue([sideHustle, freelance])
+    const user = userEvent.setup()
+    render(<Categories />)
+
+    await user.click(await screen.findByRole('button', { name: 'Rename Freelance' }))
+    await user.type(screen.getByRole('textbox', { name: 'Rename Freelance' }), '  {Enter}')
+
+    expect(screen.queryByRole('textbox', { name: 'Rename Freelance' })).not.toBeInTheDocument()
+    expect(api.updateCategory).not.toHaveBeenCalled()
+  })
+
+  it('does not bring back a sub-category deleted while its rename was saving', async () => {
+    const freelance = { ...restaurants, id: 'freelance', name: 'Freelance', parentId: 'side-hustle', isDefault: false }
+    vi.mocked(api.listCategories).mockResolvedValue([sideHustle, freelance])
+    let resolveUpdate: (c: typeof freelance) => void = () => {}
+    vi.mocked(api.updateCategory).mockReturnValue(new Promise((r) => (resolveUpdate = r)))
+    const user = userEvent.setup()
+    render(<Categories />)
+
+    await user.click(await screen.findByRole('button', { name: 'Rename Freelance' }))
+    const input = screen.getByRole('textbox', { name: 'Rename Freelance' })
+    await user.clear(input)
+    await user.type(input, 'Consulting')
+    // Clicking Delete blurs the input (starting the save) and hides the row.
+    await user.click(screen.getByRole('button', { name: 'Delete Freelance' }))
+    expect(api.updateCategory).toHaveBeenCalledTimes(1)
+
+    resolveUpdate({ ...freelance, name: 'Consulting' })
+    await waitFor(() => expect(screen.queryByText('Consulting')).not.toBeInTheDocument())
+    expect(screen.queryByText('Freelance')).not.toBeInTheDocument()
+  })
+
   it('deletes a custom top-level category via the API (not just local state)', async () => {
     vi.mocked(api.listCategories).mockResolvedValue([sideHustle])
     vi.mocked(api.deleteCategory).mockResolvedValue(undefined)
