@@ -64,6 +64,25 @@ const PERIODS: ReportPeriod[] = [...REPORT_RANGES, 'custom']
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/
 
+/** The longest custom range the server reports on, in calendar months touched. */
+const MAX_CUSTOM_MONTHS = 120
+
+/** Wait this long after a date changes, so typing a year doesn't load each digit. */
+const DATE_DEBOUNCE_MS = 400
+
+/** Calendar months from `from` to `to` ('YYYY-MM-DD'), both counted. */
+function monthsTouched(from: string, to: string): number {
+  return (+to.slice(0, 4) - +from.slice(0, 4)) * 12 + (+to.slice(5, 7) - +from.slice(5, 7)) + 1
+}
+
+/** Why the dates picked can't be reported on yet, or null when they can. */
+function customRangeProblem(from: string, to: string): string | null {
+  if (!DATE_KEY.test(from) || !DATE_KEY.test(to)) return t('Pick both dates.')
+  if (from > to) return t('Pick a start date on or before the end date.')
+  if (monthsTouched(from, to) > MAX_CUSTOM_MONTHS) return t('Pick a range of 10 years or less.')
+  return null
+}
+
 /** "1 Nov – 15 Nov" for a custom range. */
 function dateRangeLabel(from: string, to: string): string {
   return `${formatDate(from)} – ${formatDate(to)}`
@@ -304,7 +323,12 @@ export function Reports() {
     : '3M'
   const from = params.get('from') ?? ''
   const to = params.get('to') ?? ''
-  const customValid = DATE_KEY.test(from) && DATE_KEY.test(to) && from <= to
+  const customProblem = range === 'custom' ? customRangeProblem(from, to) : null
+  const customValid = range === 'custom' && customProblem === null
+  // The earliest start the range limit allows for the end picked.
+  const minFrom = DATE_KEY.test(to)
+    ? localDateKey(new Date(+to.slice(0, 4), +to.slice(5, 7) - 1 - (MAX_CUSTOM_MONTHS - 1), 1))
+    : undefined
   // What to load: a preset, or the dates picked once they make a range.
   const key = range !== 'custom' ? range : customValid ? `${from}_${to}` : null
 
@@ -318,23 +342,35 @@ export function Reports() {
   useEffect(() => {
     if (key === null) return
     let active = true
-    getReport(key.includes('_') ? { from: key.slice(0, 10), to: key.slice(11) } : (key as ReportRange))
-      .then((data) => active && setLoaded({ key, report: data }))
-      .catch(
-        (err) =>
-          active &&
-          setFailed({
-            key,
-            message: err instanceof ApiError ? err.message : t('Could not load the report.'),
-          }),
-      )
+    const custom = key.includes('_')
+    const load = () =>
+      getReport(custom ? { from: key.slice(0, 10), to: key.slice(11) } : (key as ReportRange))
+        .then((data) => {
+          if (!active) return
+          setLoaded({ key, report: data })
+          setFailed(null)
+        })
+        .catch(
+          (err) =>
+            active &&
+            setFailed({
+              key,
+              message: err instanceof ApiError ? err.message : t('Could not load the report.'),
+            }),
+        )
+    // Dates change on every digit typed into a year; presets load at once.
+    const timer = custom ? window.setTimeout(load, DATE_DEBOUNCE_MS) : undefined
+    if (!custom) load()
     return () => {
       active = false
+      window.clearTimeout(timer)
     }
   }, [key])
 
   function changeRange(next: ReportPeriod) {
     if (next === range) return
+    // A failure belongs to the range it came from; don't show it on the next.
+    setFailed(null)
     if (next === 'custom') {
       // Start from the dates on screen, or this month so far.
       setParams(
@@ -351,6 +387,7 @@ export function Reports() {
   }
 
   function changeDate(field: 'from' | 'to', value: string) {
+    setFailed(null)
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev)
@@ -431,6 +468,7 @@ export function Reports() {
               type="date"
               label={t('From')}
               value={from}
+              min={minFrom}
               max={to && to < today ? to : today}
               onChange={(e) => changeDate('from', e.target.value)}
             />
@@ -444,9 +482,9 @@ export function Reports() {
               onChange={(e) => changeDate('to', e.target.value)}
             />
           </div>
-          {!customValid && (
+          {customProblem && (
             <p role="alert" className="text-sm text-[var(--color-loss)]">
-              {t('Pick a start date on or before the end date.')}
+              {customProblem}
             </p>
           )}
         </div>
@@ -624,7 +662,11 @@ export function Reports() {
           )}
 
           {report.budgets.length > 0 && (
-            <BudgetsCard budgets={report.budgets} months={months.length} />
+            <BudgetsCard
+              budgets={report.budgets}
+              months={months.length}
+              custom={report.range === 'custom'}
+            />
           )}
 
           {report.topExpenses.length > 0 && (

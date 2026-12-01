@@ -272,11 +272,31 @@ export function reportCategoryName(c: { categoryId: string | null; name: string 
   return c.categoryId ? c.name : t('Uncategorized')
 }
 
+/**
+ * A month's label in the CSV: 'YYYY-MM', or the dates covered when a custom
+ * range takes only part of it ('2026-05-15 – 2026-05-31').
+ */
+function csvMonthLabel(report: Pick<Report, 'range' | 'from' | 'to'>, month: string): string {
+  if (report.range !== 'custom') return month
+  const [y, m] = month.split('-').map(Number)
+  const monthStart = `${month}-01`
+  const monthEnd = `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
+  const start = report.from > monthStart ? report.from : monthStart
+  const end = report.to < monthEnd ? report.to : monthEnd
+  return start === monthStart && end === monthEnd ? month : `${start} – ${end}`
+}
+
 /** The report as CSV: a monthly table, then spending and income by category. */
 export function reportToCsv(report: Report): string {
   const rows: (string | number)[][] = [
     [t('Month'), t('Income (THB)'), t('Expense (THB)'), t('Net (THB)'), t('Net worth (THB)')],
-    ...report.months.map((m) => [m.month, m.income, m.expense, m.income - m.expense, m.netWorth]),
+    ...report.months.map((m) => [
+      csvMonthLabel(report, m.month),
+      m.income,
+      m.expense,
+      m.income - m.expense,
+      m.netWorth,
+    ]),
     [],
     [t('Category'), t('Spent (THB)')],
     ...report.spendingByCategory.map((c) => [reportCategoryName(c), c.amount]),

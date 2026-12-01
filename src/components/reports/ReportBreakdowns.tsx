@@ -107,15 +107,30 @@ export function SpendingTrendCard({
 }
 
 /** Each budget against what its category spent over the range. */
-export function BudgetsCard({ budgets, months }: { budgets: ReportBudget[]; months: number }) {
+export function BudgetsCard({
+  budgets,
+  months,
+  custom = false,
+}: {
+  budgets: ReportBudget[]
+  months: number
+  /** Dates the user picked: limits are pro-rated for months partly covered. */
+  custom?: boolean
+}) {
   return (
     <Card>
       <CardHeader title={t('Budgets')} />
       <CardBody className="space-y-3">
-        {months > 1 && (
+        {custom ? (
           <p className="text-xs text-[var(--color-muted)]">
-            {t("Each budget counts from the month it was created, at today's monthly limit.")}
+            {t("Each budget counts from the month it was created, at today's monthly limit, pro-rated for months the dates only partly cover.")}
           </p>
+        ) : (
+          months > 1 && (
+            <p className="text-xs text-[var(--color-muted)]">
+              {t("Each budget counts from the month it was created, at today's monthly limit.")}
+            </p>
+          )
         )}
         <ul className="space-y-3">
           {budgets.map((b) => {

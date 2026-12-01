@@ -667,6 +667,8 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
     let prevTo: string
     if (custom) {
       // As the server: capped at today, compared with as many days just before.
+      // Same checks, in the same order, as the server.
+      if (customFrom > customTo) throw new ApiError(400, '"from" must not be after "to"')
       rangeFrom = customFrom
       rangeTo = customTo > dayKey(today) ? dayKey(today) : customTo
       if (rangeFrom > rangeTo) throw new ApiError(400, '"from" must not be after today')
@@ -832,6 +834,17 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         byLabel.set(l.id, row)
       }
     }
+    // Share of each month the range covers, as the server pro-rates budgets;
+    // a month still running counts whole.
+    const monthShares = keys.map((month) => {
+      const [y, m] = month.split('-').map(Number)
+      const length = new Date(y, m, 0).getDate()
+      const monthEnd = `${month}-${String(length).padStart(2, '0')}`
+      const start = rangeFrom > `${month}-01` ? rangeFrom : `${month}-01`
+      const end = rangeTo === todayKey || rangeTo > monthEnd ? monthEnd : rangeTo
+      const days = Math.round((parseDay(end).getTime() - parseDay(start).getTime()) / 86_400_000) + 1
+      return days / length
+    })
     const report: Report = {
       range,
       from: rangeFrom,
@@ -873,7 +886,7 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
             icon: c?.icon ?? null,
             color: c?.color ?? null,
             months: keys.length,
-            limit: b.limit * keys.length,
+            limit: Math.round(b.limit * monthShares.reduce((s, v) => s + v, 0) * 100) / 100,
             spent: spendingByCategory.find((s) => s.categoryId === b.categoryId)?.amount ?? 0,
           }
         })

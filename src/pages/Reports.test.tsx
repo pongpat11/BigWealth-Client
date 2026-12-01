@@ -102,6 +102,16 @@ describe('reportToCsv', () => {
       'Uncategorized,2400',
     ])
   })
+
+  it('labels months a custom range only partly covers with their dates', () => {
+    const custom = { ...report, range: 'custom' as const, from: '2026-05-15', to: '2026-07-10' }
+    const lines = api.reportToCsv(custom).split('\n')
+    expect(lines.slice(1, 4).map((l) => l.split(',')[0])).toEqual([
+      '2026-05-15 – 2026-05-31',
+      '2026-06',
+      '2026-07-01 – 2026-07-10',
+    ])
+  })
 })
 
 describe('Reports page', () => {
@@ -175,6 +185,65 @@ describe('Reports page', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Pick a start date on or before the end date.')
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
     expect(api.getReport).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks for both dates when one is cleared', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    const user = userEvent.setup()
+    renderReports()
+    await screen.findByText('฿197,400')
+    await user.click(screen.getByRole('button', { name: 'Custom range' }))
+    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(2))
+
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '' } })
+    expect(screen.getByRole('alert')).toHaveTextContent('Pick both dates.')
+    expect(api.getReport).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps a custom range to 10 years without asking the server', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    const user = userEvent.setup()
+    renderReports()
+    await screen.findByText('฿197,400')
+    await user.click(screen.getByRole('button', { name: 'Custom range' }))
+    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(2))
+
+    // The picker stops at the earliest start allowed: 120 months back to Aug 2016.
+    expect(screen.getByLabelText('From')).toHaveAttribute('min', '2016-08-01')
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2016-07-31' } })
+    expect(screen.getByRole('alert')).toHaveTextContent('Pick a range of 10 years or less.')
+    expect(api.getReport).toHaveBeenCalledTimes(2)
+  })
+
+  it('loads typed dates once, after typing pauses', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    const user = userEvent.setup()
+    renderReports()
+    await screen.findByText('฿197,400')
+    await user.click(screen.getByRole('button', { name: 'Custom range' }))
+    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(2))
+
+    // A year typed digit by digit passes through these values.
+    const from = screen.getByLabelText('From')
+    for (const year of ['0002', '0020', '0202', '2026']) {
+      fireEvent.change(from, { target: { value: `${year}-06-01` } })
+    }
+    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(3))
+    expect(api.getReport).toHaveBeenLastCalledWith({ from: '2026-06-01', to: '2026-07-20' })
+  })
+
+  it('clears an error once the range loads', async () => {
+    vi.mocked(api.getReport).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(report)
+    const user = userEvent.setup()
+    renderReports()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the report.')
+
+    // Away and back: the retry succeeds and the old error goes.
+    await user.click(screen.getByRole('button', { name: 'Last 12 months' }))
+    await screen.findByText('฿197,400')
+    await user.click(screen.getByRole('button', { name: 'Last 3 months' }))
+    await screen.findByText('฿197,400')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('says so when nothing was recorded in the period', async () => {
