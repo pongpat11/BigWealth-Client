@@ -469,6 +469,8 @@ export const th: Record<string, string> = {
   '3M': '3ด',
   YTD: 'ต้นปี',
   '1Y': '1ปี',
+  Custom: 'กำหนดเอง',
+  'Custom range': 'กำหนดช่วงวันที่เอง',
   Month: 'เดือน',
   'Income (THB)': 'รายรับ (บาท)',
   'Expense (THB)': 'รายจ่าย (บาท)',

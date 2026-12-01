@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { categoryColor, categoryIconColor, NO_CATEGORY_COLOR } from '@/lib/categoryColor'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { BarChart3, ChevronDown, Download } from 'lucide-react'
 import {
   Area,
@@ -15,6 +15,7 @@ import {
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { Icon } from '@/components/ui/Icon'
+import { Input } from '@/components/ui/Input'
 import {
   AmountListCard,
   BudgetsCard,
@@ -34,6 +35,7 @@ import { dateLocale, t } from '@/lib/i18n'
 import {
   daysInPeriod,
   getReport,
+  localDateKey,
   percentChange,
   REPORT_RANGES,
   reportCategoryName as categoryName,
@@ -41,6 +43,7 @@ import {
   transactionsLink,
   type Report,
   type ReportCategory,
+  type ReportPeriod,
   type ReportRange,
 } from '@/lib/reports'
 
@@ -50,11 +53,20 @@ const RANGE_LABELS: Record<ReportRange, string> = {
   YTD: t('Year to date'),
   '1Y': t('Last 12 months'),
 }
-const RANGE_CHIPS: Record<ReportRange, string> = {
+const RANGE_CHIPS: Record<ReportPeriod, string> = {
   '1M': t('1M'),
   '3M': t('3M'),
   YTD: t('YTD'),
   '1Y': t('1Y'),
+  custom: t('Custom'),
+}
+const PERIODS: ReportPeriod[] = [...REPORT_RANGES, 'custom']
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/
+
+/** "1 Nov – 15 Nov" for a custom range. */
+function dateRangeLabel(from: string, to: string): string {
+  return `${formatDate(from)} – ${formatDate(to)}`
 }
 
 /** Bar colours for accounts, which have no colour of their own. */
@@ -79,7 +91,10 @@ function downloadCsv(report: Report) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `bigwealth-report-${report.range.toLowerCase()}.csv`
+  link.download =
+    report.range === 'custom'
+      ? `bigwealth-report-${report.from}-to-${report.to}.csv`
+      : `bigwealth-report-${report.range.toLowerCase()}.csv`
   // Safari needs the link in the document, and fetches the blob after click()
   // returns, so the URL must outlive this call.
   document.body.appendChild(link)
@@ -279,31 +294,71 @@ function CategoryBreakdown({
 }
 
 export function Reports() {
-  const [range, setRange] = useState<ReportRange>('3M')
-  const [report, setReport] = useState<Report | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // The range lives in the URL, so coming back from a "View transactions" link
+  // (or reloading) keeps the dates picked.
+  const [params, setParams] = useSearchParams()
+  const today = localDateKey(new Date())
+  const requested = params.get('range')
+  const range: ReportPeriod = PERIODS.includes(requested as ReportPeriod)
+    ? (requested as ReportPeriod)
+    : '3M'
+  const from = params.get('from') ?? ''
+  const to = params.get('to') ?? ''
+  const customValid = DATE_KEY.test(from) && DATE_KEY.test(to) && from <= to
+  // What to load: a preset, or the dates picked once they make a range.
+  const key = range !== 'custom' ? range : customValid ? `${from}_${to}` : null
+
+  // Results are kept with the key they answer, so a change of range shows
+  // "Loading…" rather than the previous range's figures.
+  const [loaded, setLoaded] = useState<{ key: string; report: Report } | null>(null)
+  const [failed, setFailed] = useState<{ key: string; message: string } | null>(null)
+  const report = loaded && loaded.key === key ? loaded.report : null
+  const error = failed && failed.key === key ? failed.message : null
 
   useEffect(() => {
+    if (key === null) return
     let active = true
-    getReport(range)
-      .then((data) => {
-        if (!active) return
-        setReport(data)
-        setError(null)
-      })
+    getReport(key.includes('_') ? { from: key.slice(0, 10), to: key.slice(11) } : (key as ReportRange))
+      .then((data) => active && setLoaded({ key, report: data }))
       .catch(
         (err) =>
-          active && setError(err instanceof ApiError ? err.message : t('Could not load the report.')),
+          active &&
+          setFailed({
+            key,
+            message: err instanceof ApiError ? err.message : t('Could not load the report.'),
+          }),
       )
     return () => {
       active = false
     }
-  }, [range])
+  }, [key])
 
-  function changeRange(next: ReportRange) {
+  function changeRange(next: ReportPeriod) {
     if (next === range) return
-    setReport(null)
-    setRange(next)
+    if (next === 'custom') {
+      // Start from the dates on screen, or this month so far.
+      setParams(
+        {
+          range: 'custom',
+          from: report?.from ?? `${today.slice(0, 8)}01`,
+          to: report?.to ?? today,
+        },
+        { replace: true },
+      )
+    } else {
+      setParams(next === '3M' ? {} : { range: next }, { replace: true })
+    }
+  }
+
+  function changeDate(field: 'from' | 'to', value: string) {
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.set(field, value)
+        return next
+      },
+      { replace: true },
+    )
   }
 
   const months = report?.months ?? []
@@ -335,18 +390,29 @@ export function Reports() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={t('Reports')} subtitle={RANGE_LABELS[range]} />
+      <PageHeader
+        title={t('Reports')}
+        subtitle={
+          range !== 'custom'
+            ? RANGE_LABELS[range]
+            : report
+              ? dateRangeLabel(report.from, report.to)
+              : customValid
+                ? dateRangeLabel(from, to > today ? today : to)
+                : t('Custom range')
+        }
+      />
 
       <div className="flex gap-2" role="group" aria-label={t('Report range')}>
-        {REPORT_RANGES.map((r) => (
+        {PERIODS.map((r) => (
           <button
             key={r}
             type="button"
             aria-pressed={range === r}
-            aria-label={RANGE_LABELS[r]}
+            aria-label={r === 'custom' ? t('Custom range') : RANGE_LABELS[r]}
             onClick={() => changeRange(r)}
             className={
-              'flex-1 rounded-xl py-2 text-sm font-semibold transition-colors ' +
+              'flex-1 whitespace-nowrap rounded-xl px-1 py-2 text-sm font-semibold transition-colors ' +
               (range === r
                 ? 'bg-brand-600 text-white'
                 : 'border border-[var(--color-line)] bg-[var(--color-surface)] text-[var(--color-muted)]')
@@ -356,6 +422,35 @@ export function Reports() {
           </button>
         ))}
       </div>
+
+      {range === 'custom' && (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              id="report-from"
+              type="date"
+              label={t('From')}
+              value={from}
+              max={to && to < today ? to : today}
+              onChange={(e) => changeDate('from', e.target.value)}
+            />
+            <Input
+              id="report-to"
+              type="date"
+              label={t('To')}
+              value={to}
+              min={from || undefined}
+              max={today}
+              onChange={(e) => changeDate('to', e.target.value)}
+            />
+          </div>
+          {!customValid && (
+            <p role="alert" className="text-sm text-[var(--color-loss)]">
+              {t('Pick a start date on or before the end date.')}
+            </p>
+          )}
+        </div>
+      )}
 
       {error && (
         <Card>
@@ -367,7 +462,7 @@ export function Reports() {
         </Card>
       )}
 
-      {!error && report === null && (
+      {!error && report === null && key !== null && (
         <Card>
           <CardBody>
             <p className="text-sm text-[var(--color-muted)]">{t('Loading…')}</p>

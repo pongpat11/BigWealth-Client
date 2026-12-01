@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -134,6 +134,47 @@ describe('Reports page', () => {
 
     await user.click(screen.getByRole('button', { name: 'Last 12 months' }))
     await waitFor(() => expect(api.getReport).toHaveBeenLastCalledWith('1Y'))
+  })
+
+  it('reports on the dates picked', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    const user = userEvent.setup()
+    renderReports()
+    await screen.findByText('฿197,400')
+
+    // Custom starts from the dates on screen, and asks for nothing new yet.
+    await user.click(screen.getByRole('button', { name: 'Custom range' }))
+    expect(screen.getByLabelText('From')).toHaveValue('2026-05-01')
+    expect(screen.getByLabelText('To')).toHaveValue('2026-07-20')
+    await waitFor(() =>
+      expect(api.getReport).toHaveBeenLastCalledWith({ from: '2026-05-01', to: '2026-07-20' }),
+    )
+
+    vi.mocked(api.getReport).mockResolvedValue({
+      ...report,
+      range: 'custom',
+      from: '2026-06-15',
+      to: '2026-07-20',
+    })
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-06-15' } })
+    await waitFor(() =>
+      expect(api.getReport).toHaveBeenLastCalledWith({ from: '2026-06-15', to: '2026-07-20' }),
+    )
+    expect(await screen.findByText(/15 Jun/)).toBeInTheDocument()
+  })
+
+  it('waits for a start date on or before the end date', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    const user = userEvent.setup()
+    renderReports()
+    await screen.findByText('฿197,400')
+    await user.click(screen.getByRole('button', { name: 'Custom range' }))
+    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(2))
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-08-01' } })
+    expect(screen.getByRole('alert')).toHaveTextContent('Pick a start date on or before the end date.')
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
+    expect(api.getReport).toHaveBeenCalledTimes(2)
   })
 
   it('says so when nothing was recorded in the period', async () => {
