@@ -651,25 +651,54 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
   }
 
   if (resource === 'reports' && param === 'summary' && method === 'GET') {
-    const range = (new URLSearchParams(path.split('?')[1] ?? '').get('range') ?? '3M') as ReportRange
+    const query = new URLSearchParams(path.split('?')[1] ?? '')
     const today = new Date()
     const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
     const dayKey = (d: Date) => `${key(d)}-${String(d.getDate()).padStart(2, '0')}`
-    const count = range === '1M' ? 1 : range === '3M' ? 3 : range === '1Y' ? 12 : today.getMonth() + 1
-    const keys = Array.from({ length: count }, (_, i) =>
-      key(new Date(today.getFullYear(), today.getMonth() - (count - 1 - i), 1)),
-    )
-    // Comparison period: one step back (a year for YTD), to the same day.
-    const step = range === 'YTD' ? 12 : count
-    const prevStart = new Date(today.getFullYear(), today.getMonth() - (count - 1) - step, 1)
-    const prevMonthEnd = new Date(today.getFullYear(), today.getMonth() - step + 1, 0)
-    const prevEnd = new Date(
-      prevMonthEnd.getFullYear(),
-      prevMonthEnd.getMonth(),
-      Math.min(today.getDate(), prevMonthEnd.getDate()),
-    )
-    const prevFrom = dayKey(prevStart)
-    const prevTo = dayKey(prevEnd)
+    const parseDay = (k: string) => new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10))
+    const customFrom = query.get('from')
+    const customTo = query.get('to')
+    const custom = customFrom !== null && customTo !== null
+    const range: Report['range'] = custom ? 'custom' : ((query.get('range') ?? '3M') as ReportRange)
+    let keys: string[]
+    let rangeFrom: string
+    let rangeTo: string
+    let prevFrom: string
+    let prevTo: string
+    if (custom) {
+      // As the server: capped at today, compared with as many days just before.
+      // Same checks, in the same order, as the server.
+      if (customFrom > customTo) throw new ApiError(400, '"from" must not be after "to"')
+      rangeFrom = customFrom
+      rangeTo = customTo > dayKey(today) ? dayKey(today) : customTo
+      if (rangeFrom > rangeTo) throw new ApiError(400, '"from" must not be after today')
+      keys = []
+      for (let d = parseDay(rangeFrom); key(d) <= rangeTo.slice(0, 7); d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+        keys.push(key(d))
+      }
+      const start = parseDay(rangeFrom)
+      const days = Math.round((parseDay(rangeTo).getTime() - start.getTime()) / 86_400_000)
+      prevTo = dayKey(new Date(start.getFullYear(), start.getMonth(), start.getDate() - 1))
+      prevFrom = dayKey(new Date(start.getFullYear(), start.getMonth(), start.getDate() - 1 - days))
+    } else {
+      const count = range === '1M' ? 1 : range === '3M' ? 3 : range === '1Y' ? 12 : today.getMonth() + 1
+      keys = Array.from({ length: count }, (_, i) =>
+        key(new Date(today.getFullYear(), today.getMonth() - (count - 1 - i), 1)),
+      )
+      // Comparison period: one step back (a year for YTD), to the same day.
+      const step = range === 'YTD' ? 12 : count
+      const prevStart = new Date(today.getFullYear(), today.getMonth() - (count - 1) - step, 1)
+      const prevMonthEnd = new Date(today.getFullYear(), today.getMonth() - step + 1, 0)
+      const prevEnd = new Date(
+        prevMonthEnd.getFullYear(),
+        prevMonthEnd.getMonth(),
+        Math.min(today.getDate(), prevMonthEnd.getDate()),
+      )
+      prevFrom = dayKey(prevStart)
+      prevTo = dayKey(prevEnd)
+      rangeFrom = `${keys[0]}-01`
+      rangeTo = dayKey(today)
+    }
     const months = keys.map((month) => ({
       month, income: 0, expense: 0, netWorth: 0, assets: 0, investments: 0, debts: 0,
     }))
@@ -689,7 +718,9 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
     const todayKey = dayKey(today)
     let firstDay: string | null = null
     for (const t of transactions) {
-      const k = key(new Date(t.date))
+      const d = dayKey(new Date(t.date))
+      // Rows before a custom range don't move it; rows after it are unwound.
+      const k = custom && d < rangeFrom ? 'before' : custom && d > rangeTo ? 'after' : key(new Date(t.date))
       if (t.type === 'transfer') {
         // Each side on its own, as balances do: nets to zero between own
         // accounts; to/from nowhere it moves net worth.
@@ -707,7 +738,6 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       // Seed rows may sit on a sub-category directly; the server keeps the
       // parent in categoryId and the sub-category beside it.
       const sub = t.categoryId && t.categoryId !== root ? t.categoryId : t.subCategoryId
-      const d = dayKey(new Date(t.date))
       if (d >= prevFrom && d <= prevTo) {
         if (t.type === 'income') previous.totalIncome += t.amount
         else previous.totalExpense += t.amount
@@ -726,7 +756,7 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
     const debts: Report['debts'] = []
     for (const a of accounts.map(withCurrentBalance)) {
       const flows = flow.get(a.id) ?? new Map<string, number>()
-      let value = a.type === 'debt' ? -a.currentBalance : a.currentBalance
+      let value = (a.type === 'debt' ? -a.currentBalance : a.currentBalance) - (flows.get('after') ?? 0)
       const add = (w: typeof opening, v: number) => {
         if (a.type === 'debt') w.debts -= v
         else if (a.type === 'investment') w.investments += v
@@ -746,7 +776,7 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       }
     }
     for (const w of [...months, opening]) w.netWorth = w.assets + w.investments - w.debts
-    const paidDividends = dividendRows.filter((d) => d.payDate >= `${keys[0]}-01` && d.payDate <= dayKey(today))
+    const paidDividends = dividendRows.filter((d) => d.payDate >= rangeFrom && d.payDate <= rangeTo)
     const symbols = new Map<string, { symbol: string; count: number; netTHB: number }>()
     for (const d of paidDividends) {
       const row = symbols.get(d.symbol) ?? { symbol: d.symbol, count: 0, netTHB: 0 }
@@ -804,11 +834,22 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         byLabel.set(l.id, row)
       }
     }
+    // Share of each month the range covers, as the server pro-rates budgets;
+    // a month still running counts whole.
+    const monthShares = keys.map((month) => {
+      const [y, m] = month.split('-').map(Number)
+      const length = new Date(y, m, 0).getDate()
+      const monthEnd = `${month}-${String(length).padStart(2, '0')}`
+      const start = rangeFrom > `${month}-01` ? rangeFrom : `${month}-01`
+      const end = rangeTo === todayKey || rangeTo > monthEnd ? monthEnd : rangeTo
+      const days = Math.round((parseDay(end).getTime() - parseDay(start).getTime()) / 86_400_000) + 1
+      return days / length
+    })
     const report: Report = {
       range,
-      from: `${keys[0]}-01`,
-      to: todayKey,
-      dataFrom: firstDay && (firstDay > `${keys[0]}-01` ? firstDay : `${keys[0]}-01`),
+      from: rangeFrom,
+      to: rangeTo,
+      dataFrom: firstDay && (firstDay > rangeFrom ? firstDay : rangeFrom),
       months,
       totalIncome: months.reduce((s, m) => s + m.income, 0),
       totalExpense: months.reduce((s, m) => s + m.expense, 0),
@@ -845,7 +886,7 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
             icon: c?.icon ?? null,
             color: c?.color ?? null,
             months: keys.length,
-            limit: b.limit * keys.length,
+            limit: Math.round(b.limit * monthShares.reduce((s, v) => s + v, 0) * 100) / 100,
             spent: spendingByCategory.find((s) => s.categoryId === b.categoryId)?.amount ?? 0,
           }
         })

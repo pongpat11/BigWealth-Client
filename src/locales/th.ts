@@ -469,6 +469,12 @@ export const th: Record<string, string> = {
   '3M': '3ด',
   YTD: 'ต้นปี',
   '1Y': '1ปี',
+  Custom: 'กำหนดเอง',
+  'Custom range': 'กำหนดช่วงวันที่เอง',
+  'Pick both dates.': 'เลือกทั้งวันเริ่มต้นและวันสิ้นสุด',
+  'Pick a range of 10 years or less.': 'เลือกช่วงไม่เกิน 10 ปี',
+  "Each budget counts from the month it was created, at today's monthly limit, pro-rated for months the dates only partly cover.":
+    'งบแต่ละรายการนับตั้งแต่เดือนที่สร้าง ใช้วงเงินรายเดือนปัจจุบัน และคิดตามสัดส่วนวันในเดือนที่เลือกไม่เต็มเดือน',
   Month: 'เดือน',
   'Income (THB)': 'รายรับ (บาท)',
   'Expense (THB)': 'รายจ่าย (บาท)',

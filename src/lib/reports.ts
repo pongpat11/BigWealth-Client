@@ -1,11 +1,20 @@
 import { t } from '@/lib/i18n'
-// Reports API client — trends over a range of whole calendar months.
+// Reports API client — trends over a preset range of whole calendar months,
+// or over dates the user picks.
 import { apiFetch } from './api'
 import { getAccessToken } from './auth'
 import { browserTimezone } from './format'
 
 export const REPORT_RANGES = ['1M', '3M', 'YTD', '1Y'] as const
 export type ReportRange = (typeof REPORT_RANGES)[number]
+/** A preset range, or the dates the user picked. */
+export type ReportPeriod = ReportRange | 'custom'
+
+/** Local calendar dates ('YYYY-MM-DD'), both included. */
+export interface DateRange {
+  from: string
+  to: string
+}
 
 export interface ReportMonth {
   month: string // 'YYYY-MM'
@@ -114,8 +123,8 @@ export interface ReportTransaction {
 }
 
 export interface Report {
-  range: ReportRange
-  /** First day of the range and today, as local 'YYYY-MM-DD'. */
+  range: ReportPeriod
+  /** First and last day of the range (today for a preset), as local 'YYYY-MM-DD'. */
   from: string
   to: string
   /** When records begin within the range (null: none yet), for averages. */
@@ -127,7 +136,7 @@ export interface Report {
   recurringExpense: number
   /**
    * The same stretch one period earlier, cut at the same day (1M/3M step back
-   * by their length, YTD and 1Y by a year).
+   * by their length, YTD and 1Y by a year; a custom range by its own length).
    */
   previous: { from: string; to: string; totalIncome: number; totalExpense: number }
   spendingByCategory: ReportCategory[] // largest first
@@ -170,7 +179,8 @@ type BaseReport = Pick<Report, 'range' | 'totalIncome' | 'totalExpense'> & {
   incomeByCategory?: BaseCategory[]
 }
 
-function localDateKey(d: Date): string {
+/** 'YYYY-MM-DD' of `d` in the browser's timezone. */
+export function localDateKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
@@ -238,8 +248,13 @@ export function transactionsLink(
   return `/transactions?${params}`
 }
 
-export async function getReport(range: ReportRange): Promise<Report> {
-  const params = new URLSearchParams({ range, timezone: browserTimezone() })
+/** A preset range, or the report from `from` to `to` (capped at today by the server). */
+export async function getReport(period: ReportRange | DateRange): Promise<Report> {
+  const params = new URLSearchParams(
+    typeof period === 'string'
+      ? { range: period, timezone: browserTimezone() }
+      : { from: period.from, to: period.to, timezone: browserTimezone() },
+  )
   const data = await apiFetch<Parameters<typeof normalizeReport>[0]>(`/reports/summary?${params}`, {
     token: getAccessToken() ?? undefined,
   })
@@ -257,11 +272,31 @@ export function reportCategoryName(c: { categoryId: string | null; name: string 
   return c.categoryId ? c.name : t('Uncategorized')
 }
 
+/**
+ * A month's label in the CSV: 'YYYY-MM', or the dates covered when a custom
+ * range takes only part of it ('2026-05-15 – 2026-05-31').
+ */
+function csvMonthLabel(report: Pick<Report, 'range' | 'from' | 'to'>, month: string): string {
+  if (report.range !== 'custom') return month
+  const [y, m] = month.split('-').map(Number)
+  const monthStart = `${month}-01`
+  const monthEnd = `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`
+  const start = report.from > monthStart ? report.from : monthStart
+  const end = report.to < monthEnd ? report.to : monthEnd
+  return start === monthStart && end === monthEnd ? month : `${start} – ${end}`
+}
+
 /** The report as CSV: a monthly table, then spending and income by category. */
 export function reportToCsv(report: Report): string {
   const rows: (string | number)[][] = [
     [t('Month'), t('Income (THB)'), t('Expense (THB)'), t('Net (THB)'), t('Net worth (THB)')],
-    ...report.months.map((m) => [m.month, m.income, m.expense, m.income - m.expense, m.netWorth]),
+    ...report.months.map((m) => [
+      csvMonthLabel(report, m.month),
+      m.income,
+      m.expense,
+      m.income - m.expense,
+      m.netWorth,
+    ]),
     [],
     [t('Category'), t('Spent (THB)')],
     ...report.spendingByCategory.map((c) => [reportCategoryName(c), c.amount]),
