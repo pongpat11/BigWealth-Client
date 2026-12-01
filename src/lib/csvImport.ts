@@ -5,7 +5,7 @@ import { apiFetch } from './api'
 import { getAccessToken } from './auth'
 import { t } from './i18n'
 import type { Account } from './accounts'
-import type { Category } from './categories'
+import type { Category, NewCategory } from './categories'
 import type { Currency, TransactionInput, TransactionKind } from './transactions'
 
 /** Rows the server takes in one import (all or nothing). */
@@ -288,6 +288,68 @@ export type DataRow = CsvRow | string[]
 
 const key = (s: string) => s.trim().toLowerCase()
 
+/** "Food > Lunch" in the category column works when there is no sub column. */
+function splitCategory(catName: string, subName: string): [string, string] {
+  if (!subName && catName.includes('>')) {
+    const [c, s] = catName.split('>').map((x) => x.trim())
+    return [c, s ?? '']
+  }
+  return [catName, subName]
+}
+
+/** A category the file names that doesn't exist yet. parent = top-level name. */
+export interface MissingCategory {
+  name: string
+  kind: 'income' | 'expense'
+  parent: string | null
+}
+
+/** Longest category name the server accepts. */
+export const MAX_CATEGORY_NAME = 60
+
+/**
+ * Categories and sub-categories the file names but that don't exist, parents
+ * before their subs, in file order. Transfers and rows whose type can't be
+ * read are ignored (prepareRows reports those).
+ */
+export function missingCategories(
+  rows: DataRow[],
+  columns: ColumnMap,
+  categories: Category[],
+): MissingCategory[] {
+  const cell = (r: string[], f: ImportField) => (columns[f] >= 0 ? (r[columns[f]] ?? '') : '')
+  const topLevel = categories.filter((c) => !c.parentId)
+  const found = new Map<string, MissingCategory>()
+  const id = (kind: string, parent: string | null, name: string) =>
+    `${kind}\u0000${parent === null ? '' : key(parent)}\u0000${key(name)}`
+  for (const r of rows) {
+    const cells = Array.isArray(r) ? r : r.cells
+    let kind: TransactionKind | null
+    if (columns.type >= 0 && cell(cells, 'type')) kind = parseType(cell(cells, 'type'))
+    else {
+      const signed = parseAmount(cell(cells, 'amount'))
+      kind = Number.isNaN(signed) ? null : signed < 0 ? 'expense' : 'income'
+    }
+    if (kind !== 'income' && kind !== 'expense') continue
+    const [catName, subName] = splitCategory(cell(cells, 'category'), cell(cells, 'subCategory'))
+    if (!catName || catName.length > MAX_CATEGORY_NAME || subName.length > MAX_CATEGORY_NAME) {
+      continue
+    }
+    const parent = topLevel.find((c) => c.kind === kind && key(c.name) === key(catName))
+    // The first spelling in the file wins ("Travel" then "travel" → Travel).
+    const add = (k: string, m: MissingCategory) => found.get(k) ?? found.set(k, m).get(k)!
+    const top = parent ? null : add(id(kind, null, catName), { name: catName, kind, parent: null })
+    if (!subName) continue
+    const exists =
+      parent && categories.some((c) => c.parentId === parent.id && key(c.name) === key(subName))
+    if (!exists) {
+      add(id(kind, catName, subName), { name: subName, kind, parent: parent?.name ?? top!.name })
+    }
+  }
+  const list = [...found.values()]
+  return [...list.filter((c) => !c.parent), ...list.filter((c) => c.parent)]
+}
+
 /**
  * Turn data rows into transactions. Without a type column, the amount's sign
  * decides: negative = expense, positive = income. A row the server would
@@ -369,11 +431,7 @@ export function prepareRows(
     if (accountId) input.accountId = accountId
 
     // "Food > Lunch" in one column works too.
-    let catName = cell(cells, 'category')
-    let subName = cell(cells, 'subCategory')
-    if (!subName && catName.includes('>')) {
-      ;[catName, subName] = catName.split('>').map((s) => s.trim())
-    }
+    const [catName, subName] = splitCategory(cell(cells, 'category'), cell(cells, 'subCategory'))
     const fallback = type === 'expense' ? defaults.expenseCategoryId : defaults.incomeCategoryId
     const category = catName ? findCategory(catName, type) : undefined
     if (category) {
@@ -400,6 +458,36 @@ export function prepareRows(
 export interface ImportRowError {
   index: number
   error: string
+}
+
+/**
+ * Create the categories missingCategories() found, parents first, one at a
+ * time. Returns the ones created; on a failure, those made so far stay (the
+ * caller reloads the list, so a retry only makes the rest).
+ */
+export async function createMissingCategories(
+  missing: MissingCategory[],
+  categories: Category[],
+  create: (input: NewCategory) => Promise<Category>,
+  onProgress?: (done: number) => void,
+): Promise<Category[]> {
+  const all = [...categories]
+  const made: Category[] = []
+  for (const m of missing) {
+    let parentId: string | undefined
+    if (m.parent) {
+      const parent = all.find(
+        (c) => !c.parentId && c.kind === m.kind && key(c.name) === key(m.parent!),
+      )
+      if (!parent) throw new Error(t('Unknown category "{value}"', { value: m.parent }))
+      parentId = parent.id
+    }
+    const c = await create({ name: m.name, kind: m.kind, ...(parentId ? { parentId } : {}) })
+    all.push(c)
+    made.push(c)
+    onProgress?.(made.length)
+  }
+  return made
 }
 
 /** Send prepared inputs (≤ MAX_IMPORT_ROWS). All or nothing on the server. */

@@ -4,9 +4,11 @@ import type { Category } from './categories'
 import {
   CSV_TEMPLATE,
   amountCurrency,
+  createMissingCategories,
   decodeCsv,
   detectDayFirst,
   guessColumns,
+  missingCategories,
   parseAmount,
   parseCsv,
   parseCsvRows,
@@ -230,5 +232,38 @@ describe('prepareRows', () => {
     const [header, ...rows] = parseCsvRows('date,amount,category\n\nbad,1,Food')
     const out = prepareRows(rows, guessColumns(header.cells), categories, accounts, defaults)
     expect(out[0]).toMatchObject({ ok: false, line: 3 })
+  })
+})
+
+describe('missingCategories', () => {
+  const cols = guessColumns(['date', 'type', 'amount', 'category', 'sub-category'])
+  it('lists unknown categories and subs, parents first, once each, matching kind', () => {
+    const rows = [
+      ['2026-07-05', 'expense', '80', 'food', 'Dinner'],
+      ['2026-07-05', 'expense', '80', 'Food', 'lunch'],
+      ['2026-07-05', 'expense', '80', 'Travel', 'Hotel'],
+      ['2026-07-05', 'expense', '80', 'travel', 'hotel'],
+      ['2026-07-05', 'income', '80', 'Food', ''],
+      ['2026-07-05', 'transfer', '80', 'Ignored', ''],
+    ]
+    expect(missingCategories(rows, cols, categories)).toEqual([
+      { name: 'Travel', kind: 'expense', parent: null },
+      { name: 'Food', kind: 'income', parent: null },
+      { name: 'Dinner', kind: 'expense', parent: 'Food' },
+      { name: 'Hotel', kind: 'expense', parent: 'Travel' },
+    ])
+  })
+
+  it('makes every row ready once created', async () => {
+    const rows = [['2026-07-05', 'expense', '80', 'Travel', 'Hotel'], ['2026-07-05', 'income', '5', 'Food', '']]
+    const missing = missingCategories(rows, cols, categories)
+    let n = 0
+    const made = await createMissingCategories(missing, categories, async (c) =>
+      cat(`new${++n}`, c.name, c.kind, c.parentId ?? null),
+    )
+    expect(made.find((c) => c.name === 'Hotel')?.parentId).toBe(made.find((c) => c.name === 'Travel')?.id)
+    const all = [...categories, ...made]
+    expect(missingCategories(rows, cols, all)).toEqual([])
+    expect(prepareRows(rows, cols, all, accounts, defaults).every((r) => r.ok)).toBe(true)
   })
 })
