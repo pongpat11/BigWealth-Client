@@ -15,13 +15,30 @@ import {
   listAccounts,
   updateAccount,
   type Account,
+  type DebtKind,
 } from '@/lib/accounts'
-import { formatTHB } from '@/lib/format'
+import { nextDueDate, toDateKey } from '@/lib/dueDate'
+import { formatDate, formatTHB } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { monthsFromNow, simulatePayoff, type PayoffDebt } from '@/lib/payoff'
 
 /** Annual rate at or above which a debt is flagged as expensive. */
 const HIGH_RATE = 15
+
+const KINDS: { value: DebtKind; label: string }[] = [
+  { value: 'loan', label: t('Loan') },
+  { value: 'credit_card', label: t('Credit card') },
+]
+
+function isCard(d: Account): boolean {
+  return d.debtKind === 'credit_card'
+}
+
+/** A day-of-month field: '' → null; NaN unless a whole number 1–31. */
+function optionalDay(value: string): number | null {
+  const n = optionalNumber(value)
+  return n === null || (Number.isInteger(n) && n >= 1 && n <= 31) ? n : NaN
+}
 
 type Strategy = 'snowball' | 'avalanche'
 const STRATEGIES: { value: Strategy; label: string; hint: string }[] = [
@@ -44,7 +61,6 @@ function sortDebts(debts: Account[], strategy: Strategy): Account[] {
   )
 }
 
-/** '' → null (clear); otherwise the parsed number, or NaN when invalid. */
 /** THB debts with a minimum payment and a known rate (blank is unknown, not 0%). */
 function plannable(d: Account): boolean {
   return d.currency === 'THB' && (d.minPayment ?? 0) > 0 && d.interestRate != null
@@ -59,6 +75,7 @@ function toPlan(list: Account[]): PayoffDebt[] {
   }))
 }
 
+/** '' → null (clear); otherwise the parsed number, or NaN when invalid. */
 function optionalNumber(value: string): number | null {
   return value.trim() === '' ? null : Number(value)
 }
@@ -74,6 +91,8 @@ function DebtForm({
   onDelete: () => void
   onClose: () => void
 }) {
+  const [kind, setKind] = useState<DebtKind>(initial?.debtKind ?? 'loan')
+  const card = kind === 'credit_card'
   const [name, setName] = useState(initial?.name ?? '')
   const [lender, setLender] = useState(initial?.institution ?? '')
   const [balance, setBalance] = useState(initial ? String(initial.balance) : '')
@@ -86,16 +105,29 @@ function DebtForm({
   const [minPayment, setMinPayment] = useState(
     initial?.minPayment != null ? String(initial.minPayment) : '',
   )
+  const [limit, setLimit] = useState(
+    initial?.creditLimit != null ? String(initial.creditLimit) : '',
+  )
+  const [statementDay, setStatementDay] = useState(
+    initial?.statementDay != null ? String(initial.statementDay) : '',
+  )
+  const [dueDay, setDueDay] = useState(initial?.dueDay != null ? String(initial.dueDay) : '')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const owed = balance.trim() === '' ? 0 : Number(balance)
+    // Fields the other kind doesn't show are cleared, so switching kinds
+    // doesn't leave stale details behind.
     const loan = {
       interestRate: optionalNumber(rate),
       minPayment: optionalNumber(minPayment),
-      originalAmount: optionalNumber(original),
+      originalAmount: card ? null : optionalNumber(original),
+      debtKind: kind,
+      creditLimit: card ? optionalNumber(limit) : null,
+      statementDay: card ? optionalDay(statementDay) : null,
+      dueDay: optionalDay(dueDay),
     }
     if (!name.trim()) {
       setError(t('Enter a name.'))
@@ -111,9 +143,14 @@ function DebtForm({
     }
     if (
       (loan.minPayment !== null && !(loan.minPayment >= 0)) ||
-      (loan.originalAmount !== null && !(loan.originalAmount >= 0))
+      (loan.originalAmount !== null && !(loan.originalAmount >= 0)) ||
+      (loan.creditLimit !== null && !(loan.creditLimit >= 0))
     ) {
       setError(t('Amounts cannot be negative.'))
+      return
+    }
+    if (Number.isNaN(loan.statementDay) || Number.isNaN(loan.dueDay)) {
+      setError(t('Enter a day of the month from 1 to 31.'))
       return
     }
     setError(null)
@@ -142,10 +179,28 @@ function DebtForm({
               {error}
             </p>
           )}
+          <div className="flex gap-2" role="group" aria-label={t('Debt type')}>
+            {KINDS.map((k) => (
+              <button
+                key={k.value}
+                type="button"
+                aria-pressed={kind === k.value}
+                onClick={() => setKind(k.value)}
+                className={
+                  'flex-1 rounded-xl py-2 text-sm font-semibold transition-colors ' +
+                  (kind === k.value
+                    ? 'bg-brand-600 text-white'
+                    : 'border border-[var(--color-line)] bg-[var(--color-surface)] text-[var(--color-muted)]')
+                }
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
           <Input
             id="debt-name"
             label={t('Name')}
-            placeholder={t('e.g. Car loan')}
+            placeholder={card ? t('e.g. KBank Platinum') : t('e.g. Car loan')}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
@@ -165,14 +220,25 @@ function DebtForm({
               value={balance}
               onChange={(e) => setBalance(e.target.value)}
             />
-            <Input
-              id="debt-original"
-              label={t('Originally borrowed')}
-              inputMode="decimal"
-              placeholder={t('Optional')}
-              value={original}
-              onChange={(e) => setOriginal(e.target.value)}
-            />
+            {card ? (
+              <Input
+                id="debt-limit"
+                label={t('Credit limit')}
+                inputMode="decimal"
+                placeholder={t('Optional')}
+                value={limit}
+                onChange={(e) => setLimit(e.target.value)}
+              />
+            ) : (
+              <Input
+                id="debt-original"
+                label={t('Originally borrowed')}
+                inputMode="decimal"
+                placeholder={t('Optional')}
+                value={original}
+                onChange={(e) => setOriginal(e.target.value)}
+              />
+            )}
             <Input
               id="debt-rate"
               label={t('Interest rate (% / year)')}
@@ -189,7 +255,28 @@ function DebtForm({
               value={minPayment}
               onChange={(e) => setMinPayment(e.target.value)}
             />
+            {card && (
+              <Input
+                id="debt-statement-day"
+                label={t('Statement day')}
+                inputMode="numeric"
+                placeholder={t('e.g. 25')}
+                value={statementDay}
+                onChange={(e) => setStatementDay(e.target.value)}
+              />
+            )}
+            <Input
+              id="debt-due-day"
+              label={t('Payment due day')}
+              inputMode="numeric"
+              placeholder={card ? t('e.g. 15') : t('Optional')}
+              value={dueDay}
+              onChange={(e) => setDueDay(e.target.value)}
+            />
           </div>
+          <p className="text-xs text-[var(--color-muted)]">
+            {t('With a due day, Home reminds you a few days before each payment.')}
+          </p>
           {initial && (
             <p className="text-xs text-[var(--color-muted)]">
               {t('Payments recorded as transactions on this account lower what you owe automatically.')}
@@ -232,13 +319,19 @@ function DebtRow({
   onEdit: (a: Account) => void
 }) {
   const owed = debt.currentBalance
-  const original = debt.originalAmount ?? null
+  const card = isCard(debt)
+  const original = card ? null : (debt.originalAmount ?? null)
   const paidPct =
     original && original > 0 ? Math.min(Math.max(((original - owed) / original) * 100, 0), 100) : null
+  const limit = card && debt.creditLimit ? debt.creditLimit : null
+  const usedPct = limit ? Math.max((owed / limit) * 100, 0) : null
   const highRate = (debt.interestRate ?? 0) >= HIGH_RATE
   const terms = [
     debt.interestRate != null ? `${debt.interestRate}%` : null,
     debt.minPayment != null ? t('{amount}/mo', { amount: money(debt.minPayment, debt.currency) }) : null,
+    debt.dueDay != null && owed > 0
+      ? t('Due {date}', { date: formatDate(toDateKey(nextDueDate(debt.dueDay))) })
+      : null,
     paidOffIn !== undefined ? t('Paid off {month}', { month: monthsFromNow(paidOffIn) }) : null,
   ].filter(Boolean)
 
@@ -255,6 +348,13 @@ function DebtRow({
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex items-baseline justify-between gap-2">
           <p className="truncate text-sm font-semibold text-[var(--color-ink)]">
+            {card && (
+              <CreditCard
+                size={14}
+                className="mr-1.5 inline-block align-[-2px] text-[var(--color-muted)]"
+                aria-label={t('Credit card')}
+              />
+            )}
             {debt.name}
             {debt.institution && (
               <span className="font-normal text-[var(--color-muted)]"> · {debt.institution}</span>
@@ -264,6 +364,17 @@ function DebtRow({
             {money(owed, debt.currency)}
           </span>
         </div>
+        {usedPct !== null && limit !== null && (
+          <>
+            <ProgressBar value={Math.min(usedPct, 100)} max={100} />
+            <p className="tnum text-xs text-[var(--color-muted)]">
+              {t('{pct}% of {amount} limit used', {
+                pct: Math.round(usedPct),
+                amount: money(limit, debt.currency),
+              })}
+            </p>
+          </>
+        )}
         {paidPct !== null && original !== null && (
           <>
             <ProgressBar value={paidPct} max={100} tone="brand" />

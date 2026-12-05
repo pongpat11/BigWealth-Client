@@ -5,6 +5,8 @@ import { getAccessToken } from './auth'
 import type { Currency } from '@/types'
 
 export type AccountType = 'cash' | 'bank' | 'investment' | 'debt'
+/** Debt accounts only. null/absent = not set, treated as a loan. */
+export type DebtKind = 'loan' | 'credit_card'
 
 export interface Account {
   id: string
@@ -24,6 +26,12 @@ export interface Account {
   interestRate?: number | null // annual %
   minPayment?: number | null // per month
   originalAmount?: number | null // amount borrowed
+  debtKind?: DebtKind | null
+  /** Credit cards: limit, and the day of the month the statement closes. */
+  creditLimit?: number | null
+  statementDay?: number | null // 1-31
+  /** Day of the month payment is due (any debt). */
+  dueDay?: number | null // 1-31
   createdAt: string
 }
 
@@ -36,6 +44,10 @@ export interface NewAccount {
   interestRate?: number | null
   minPayment?: number | null
   originalAmount?: number | null
+  debtKind?: DebtKind | null
+  creditLimit?: number | null
+  statementDay?: number | null
+  dueDay?: number | null
 }
 
 export interface AccountEdit {
@@ -47,6 +59,10 @@ export interface AccountEdit {
   interestRate?: number | null
   minPayment?: number | null
   originalAmount?: number | null
+  debtKind?: DebtKind | null
+  creditLimit?: number | null
+  statementDay?: number | null
+  dueDay?: number | null
 }
 
 function auth() {

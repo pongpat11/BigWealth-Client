@@ -48,7 +48,8 @@ let accounts: StoredAccount[] = [
   { id: 'ibkr', name: 'IBKR (US)', institution: 'Interactive Brokers', type: 'investment', currency: 'USD', balance: 8_900, createdAt: daysAgo(60) },
   { id: 'binance', name: 'Binance', institution: null, type: 'investment', currency: 'USD', balance: 150, createdAt: daysAgo(58) },
   // Debt balance is stored positive (amount owed); the UI renders it negative.
-  { id: 'card', name: 'KBank Credit Card', institution: 'Kasikornbank', type: 'debt', currency: 'THB', balance: 32_500, interestRate: 16, minPayment: 3_250, originalAmount: null, createdAt: daysAgo(100) },
+  // Due two days from now, so the Home "Heads up" card shows the reminder.
+  { id: 'card', name: 'KBank Credit Card', institution: 'Kasikornbank', type: 'debt', currency: 'THB', balance: 32_500, interestRate: 16, minPayment: 3_250, originalAmount: null, debtKind: 'credit_card', creditLimit: 80_000, statementDay: 25, dueDay: new Date(Date.now() + 2 * 86_400_000).getDate(), createdAt: daysAgo(100) },
   { id: 'car', name: 'Car Loan', institution: 'TTB', type: 'debt', currency: 'THB', balance: 285_000, interestRate: 3.2, minPayment: 8_900, originalAmount: 480_000, createdAt: daysAgo(95) },
   { id: 'student', name: 'Student Loan (กยศ.)', institution: null, type: 'debt', currency: 'THB', balance: 84_000, interestRate: 1, minPayment: 1_500, originalAmount: 120_000, createdAt: daysAgo(94) },
 ]
@@ -306,6 +307,10 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         interestRate: (body?.interestRate as number | null) ?? null,
         minPayment: (body?.minPayment as number | null) ?? null,
         originalAmount: (body?.originalAmount as number | null) ?? null,
+        debtKind: (body?.debtKind as Account['debtKind']) ?? null,
+        creditLimit: (body?.creditLimit as number | null) ?? null,
+        statementDay: (body?.statementDay as number | null) ?? null,
+        dueDay: (body?.dueDay as number | null) ?? null,
         createdAt: now(),
       }
       accounts = [...accounts, a]
@@ -336,6 +341,10 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         ...(body?.originalAmount !== undefined && {
           originalAmount: body.originalAmount as number | null,
         }),
+        ...(body?.debtKind !== undefined && { debtKind: body.debtKind as Account['debtKind'] }),
+        ...(body?.creditLimit !== undefined && { creditLimit: body.creditLimit as number | null }),
+        ...(body?.statementDay !== undefined && { statementDay: body.statementDay as number | null }),
+        ...(body?.dueDay !== undefined && { dueDay: body.dueDay as number | null }),
       }
       accounts = accounts.map((x) => (x.id === param ? updated : x))
       return withCurrentBalance(updated) as T

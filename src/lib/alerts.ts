@@ -1,8 +1,11 @@
 import { t } from '@/lib/i18n'
 // "Heads up" alerts for the Dashboard, derived on the client from data the app
 // already loads: budgets near or over their limit, recurring entries coming
-// up, and savings goals with a close deadline.
+// up, savings goals with a close deadline, and debt payments coming due (each
+// month, from the debt's due day).
+import type { Account } from './accounts'
 import type { Budget } from './budgets'
+import { daysUntilDue } from './dueDate'
 import type { Goal } from './goals'
 import type { RecurringRule } from './recurring'
 import { formatTHB } from './format'
@@ -22,6 +25,8 @@ export interface Alert {
 export const BUDGET_WARN_AT = 0.8
 /** How far ahead recurring entries are announced, in days. */
 export const RECURRING_DAYS_AHEAD = 3
+/** How far ahead a debt's monthly due date is announced, in days. */
+export const DEBT_DAYS_AHEAD = 5
 /** How close a goal deadline must be to be flagged, in days. */
 export const GOAL_DAYS_AHEAD = 30
 
@@ -46,7 +51,8 @@ export function buildAlerts(
     budgets = [],
     recurring = [],
     goals = [],
-  }: { budgets?: Budget[]; recurring?: RecurringRule[]; goals?: Goal[] },
+    debts = [],
+  }: { budgets?: Budget[]; recurring?: RecurringRule[]; goals?: Goal[]; debts?: Account[] },
   today: Date = new Date(),
 ): Alert[] {
   const alerts: Alert[] = []
@@ -99,6 +105,27 @@ export function buildAlerts(
           : t('{name} due {when}', { name, when: whenText(days) }),
       detail: `${r.type === 'income' ? '+' : '−'}${amount}${r.account ? ` · ${r.account.name}` : ''}`,
       to: '/recurring',
+    })
+  }
+
+  for (const d of debts) {
+    // Nothing owed means nothing to pay (e.g. a card cleared in full).
+    if (d.type !== 'debt' || d.dueDay == null || d.currentBalance <= 0) continue
+    const days = daysUntilDue(d.dueDay, today)
+    if (days > DEBT_DAYS_AHEAD) continue
+    const money = (n: number) => (d.currency === 'THB' ? formatTHB(n) : `${n} ${d.currency}`)
+    alerts.push({
+      id: `debt-${d.id}`,
+      tone: days <= 1 ? 'warn' : 'info',
+      title: t('{name} payment due {when}', { name: d.name, when: whenText(days) }),
+      detail:
+        d.minPayment != null && d.minPayment > 0
+          ? t('{owed} owed · minimum {min}', {
+              owed: money(d.currentBalance),
+              min: money(Math.min(d.minPayment, d.currentBalance)),
+            })
+          : t('{owed} owed', { owed: money(d.currentBalance) }),
+      to: '/debts',
     })
   }
 
