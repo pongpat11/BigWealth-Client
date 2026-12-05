@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { Account } from './accounts'
 import { buildAlerts } from './alerts'
 import type { Budget } from './budgets'
 import type { Goal } from './goals'
@@ -44,6 +45,21 @@ const goal = (over: Partial<Goal>): Goal => ({
   target: 75_000,
   saved: 71_000,
   deadline: '2026-12-04',
+  createdAt: '',
+  ...over,
+})
+
+const debt = (over: Partial<Account>): Account => ({
+  id: 'd1',
+  name: 'KBank Card',
+  institution: null,
+  type: 'debt',
+  currency: 'THB',
+  balance: 0,
+  currentBalance: 32_500,
+  minPayment: 3_250,
+  debtKind: 'credit_card',
+  dueDay: 23,
   createdAt: '',
   ...over,
 })
@@ -102,5 +118,37 @@ describe('buildAlerts', () => {
       today,
     )
     expect(alerts.map((a) => a.tone)).toEqual(['danger', 'warn', 'info'])
+  })
+
+  it('reminds about debt payments due in the next five days, every month', () => {
+    const alerts = buildAlerts(
+      {
+        debts: [
+          debt({}),
+          debt({ id: 'd2', name: 'Car loan', dueDay: 27, minPayment: null, debtKind: 'loan' }),
+          debt({ id: 'd3', name: 'Paid card', currentBalance: 0 }),
+          debt({ id: 'd4', name: 'Later', dueDay: 28 }),
+          debt({ id: 'd5', name: 'No due day', dueDay: null }),
+        ],
+      },
+      today,
+    )
+    expect(alerts.map((a) => [a.tone, a.title, a.detail, a.to])).toEqual([
+      ['warn', 'KBank Card payment due tomorrow', '฿32,500 owed · minimum ฿3,250', '/debts'],
+      ['info', 'Car loan payment due in 5 days', '฿32,500 owed', '/debts'],
+    ])
+    // Next month the same card comes up again.
+    const december = buildAlerts({ debts: [debt({})] }, new Date(2026, 11, 20))
+    expect(december.map((a) => a.title)).toEqual(['KBank Card payment due in 3 days'])
+  })
+
+  it('wraps a due day into next month and caps the minimum at what is owed', () => {
+    const alerts = buildAlerts(
+      { debts: [debt({ dueDay: 2, currentBalance: 1_000 })] },
+      new Date(2026, 10, 29),
+    )
+    expect(alerts.map((a) => [a.title, a.detail])).toEqual([
+      ['KBank Card payment due in 3 days', '฿1,000 owed · minimum ฿1,000'],
+    ])
   })
 })

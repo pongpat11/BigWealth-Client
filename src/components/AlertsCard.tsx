@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarClock, ChevronRight, TriangleAlert } from 'lucide-react'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
+import { listAccounts } from '@/lib/accounts'
 import { buildAlerts, type Alert, type AlertTone } from '@/lib/alerts'
 import { getBudgets } from '@/lib/budgets'
 import { listGoals } from '@/lib/goals'
@@ -24,14 +25,15 @@ export function AlertsCard() {
 
   useEffect(() => {
     let live = true
-    Promise.allSettled([getBudgets(monthKey()), listRecurring(), listGoals()]).then(
-      ([budgets, recurring, goals]) => {
+    Promise.allSettled([getBudgets(monthKey()), listRecurring(), listGoals(), listAccounts()]).then(
+      ([budgets, recurring, goals, accounts]) => {
         if (!live) return
         setAlerts(
           buildAlerts({
             budgets: budgets.status === 'fulfilled' ? budgets.value.items : [],
             recurring: recurring.status === 'fulfilled' ? recurring.value : [],
             goals: goals.status === 'fulfilled' ? goals.value : [],
+            debts: accounts.status === 'fulfilled' ? accounts.value : [],
           }),
         )
       },
