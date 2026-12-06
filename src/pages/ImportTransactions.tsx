@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { ApiError } from '@/lib/api'
 import { listAccounts, type Account } from '@/lib/accounts'
 import { listCategories, type Category } from '@/lib/categories'
+import { listLabels, type Label } from '@/lib/labels'
 import {
   CSV_TEMPLATE,
   IMPORT_FIELDS,
@@ -38,6 +39,7 @@ const FIELD_LABELS: Record<ImportField, string> = {
   account: t('Account'),
   toAccount: t('To account'),
   note: t('Note'),
+  labels: t('Labels'),
 }
 
 const TYPE_LABELS = { income: t('Income'), expense: t('Expense'), transfer: t('Transfer') }
@@ -62,6 +64,7 @@ function downloadTemplate() {
 export function ImportTransactions() {
   const [categories, setCategories] = useState<Category[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
+  const [labels, setLabels] = useState<Label[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const [fileName, setFileName] = useState('')
@@ -79,10 +82,11 @@ export function ImportTransactions() {
   const [imported, setImported] = useState<number | null>(null)
 
   useEffect(() => {
-    Promise.all([listCategories(), listAccounts()])
-      .then(([cats, accs]) => {
+    Promise.all([listCategories(), listAccounts(), listLabels()])
+      .then(([cats, accs, labs]) => {
         setCategories(cats)
         setAccounts(accs)
+        setLabels(labs)
       })
       .catch((err) =>
         setLoadError(err instanceof ApiError ? err.message : t('Could not load data.')),
@@ -122,6 +126,7 @@ export function ImportTransactions() {
               timezone: browserTimezone(),
               dayFirst: dateOrder === '' ? undefined : dateOrder === 'dmy',
             },
+            labels,
           )
         : [],
     [
@@ -129,6 +134,7 @@ export function ImportTransactions() {
       dataRows,
       categories,
       accounts,
+      labels,
       expenseCategoryId,
       incomeCategoryId,
       accountId,

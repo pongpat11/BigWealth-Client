@@ -12,6 +12,7 @@ import {
   parseCsvRows,
   parseDate,
   prepareRows,
+  splitLabels,
 } from './csvImport'
 
 const cat = (id: string, name: string, kind: 'income' | 'expense', parentId: string | null = null) =>
@@ -230,5 +231,40 @@ describe('prepareRows', () => {
     const [header, ...rows] = parseCsvRows('date,amount,category\n\nbad,1,Food')
     const out = prepareRows(rows, guessColumns(header.cells), categories, accounts, defaults)
     expect(out[0]).toMatchObject({ ok: false, line: 3 })
+  })
+})
+
+describe('labels column', () => {
+  const labels = [
+    { id: 'lm', name: 'LINE MAN', color: null, isDefault: false },
+    { id: 'work', name: 'Work', color: null, isDefault: true },
+  ]
+
+  it('splits a cell into unique names', () => {
+    expect(splitLabels(' LINE MAN, work ; Work | x ')).toEqual(['LINE MAN', 'work', 'x'])
+    expect(splitLabels('')).toEqual([])
+  })
+
+  it('maps names to label ids, case-insensitive, on any type', () => {
+    const header = ['date', 'type', 'amount', 'category', 'account', 'to account', 'labels']
+    const map = guessColumns(header)
+    expect(map.labels).toBe(6)
+    const out = prepareRows(
+      [
+        ['2026-07-05', 'expense', '80', 'Food', 'Cash', '', 'line man, WORK'],
+        ['2026-07-05', 'transfer', '80', '', 'KBank', 'Cash', 'Work'],
+        ['2026-07-05', 'expense', '80', 'Food', 'Cash', ''],
+        ['2026-07-05', 'expense', '80', 'Food', 'Cash', '', 'Lazada'],
+      ],
+      map,
+      categories,
+      accounts,
+      defaults,
+      labels,
+    )
+    expect(out[0]).toMatchObject({ ok: true, input: { labelIds: ['lm', 'work'] } })
+    expect(out[1]).toMatchObject({ ok: true, input: { type: 'transfer', labelIds: ['work'] } })
+    expect(out[2].ok && out[2].input).not.toHaveProperty('labelIds')
+    expect(out[3]).toMatchObject({ ok: false, error: 'Unknown label "Lazada"' })
   })
 })
