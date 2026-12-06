@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, CheckCircle2, Download, FileUp } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Download, FileUp, FolderPlus } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ApiError } from '@/lib/api'
 import { listAccounts, type Account } from '@/lib/accounts'
-import { listCategories, type Category } from '@/lib/categories'
+import { createCategory, listCategories, type Category } from '@/lib/categories'
 import {
   CSV_TEMPLATE,
   IMPORT_FIELDS,
   MAX_IMPORT_ROWS,
+  createMissingCategories,
   decodeCsv,
   guessColumns,
   importTransactions,
+  missingCategories,
   parseCsvRows,
   prepareRows,
   type ColumnMap,
@@ -77,6 +79,8 @@ export function ImportTransactions() {
   const [importing, setImporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [imported, setImported] = useState<number | null>(null)
+  // Progress while creating missing categories; null = not creating.
+  const [creating, setCreating] = useState<number | null>(null)
 
   useEffect(() => {
     Promise.all([listCategories(), listAccounts()])
@@ -135,12 +139,38 @@ export function ImportTransactions() {
       dateOrder,
     ],
   )
+  const missing = useMemo(
+    () => (columns ? missingCategories(dataRows, columns, categories) : []),
+    [columns, dataRows, categories],
+  )
   const ready = prepared.filter((r) => r.ok)
   const problems = prepared.filter((r) => !r.ok)
   const tooMany = ready.length > MAX_IMPORT_ROWS
 
   const categoryName = (id?: string) => categories.find((c) => c.id === id)?.name ?? ''
   const accountName = (id?: string) => accounts.find((a) => a.id === id)?.name ?? t('Nowhere')
+
+  async function handleCreateCategories() {
+    setError(null)
+    setCreating(0)
+    try {
+      await createMissingCategories(missing, categories, createCategory, setCreating)
+    } catch (err) {
+      setError(
+        err instanceof ApiError || err instanceof Error
+          ? err.message
+          : t('Could not create the categories. Try again.'),
+      )
+    } finally {
+      // Reload either way: a partial run leaves only the rest to create.
+      try {
+        setCategories(await listCategories())
+      } catch {
+        // keep the list we have
+      }
+      setCreating(null)
+    }
+  }
 
   async function handleImport() {
     setError(null)
@@ -344,6 +374,50 @@ export function ImportTransactions() {
             </CardBody>
           </Card>
 
+          {missing.length > 0 && (
+            <Card>
+              <CardBody className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm text-[var(--color-ink)]">
+                    {t('{count} categories in the file don’t exist yet', {
+                      count: String(missing.length),
+                    })}
+                  </p>
+                  <Button
+                    variant="secondary"
+                    onClick={handleCreateCategories}
+                    disabled={creating !== null || !!loadError}
+                  >
+                    <FolderPlus size={16} aria-hidden />
+                    {creating !== null
+                      ? t('Creating {done}/{total}…', {
+                          done: String(creating),
+                          total: String(missing.length),
+                        })
+                      : t('Create {count} categories', { count: String(missing.length) })}
+                  </Button>
+                </div>
+                <ul className="flex flex-wrap gap-1.5 text-xs text-[var(--color-muted)]">
+                  {missing.slice(0, PREVIEW_ROWS).map((m) => (
+                    <li
+                      key={`${m.kind}|${m.parent ?? ''}|${m.name}`}
+                      className="rounded-lg bg-[var(--color-line)]/50 px-2 py-1"
+                    >
+                      {m.parent ? `${m.parent} › ${m.name}` : m.name}
+                      {' · '}
+                      {TYPE_LABELS[m.kind]}
+                    </li>
+                  ))}
+                  {missing.length > PREVIEW_ROWS && (
+                    <li className="px-2 py-1">
+                      {t('…and {count} more', { count: String(missing.length - PREVIEW_ROWS) })}
+                    </li>
+                  )}
+                </ul>
+              </CardBody>
+            </Card>
+          )}
+
           <Card>
             <CardBody className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -358,7 +432,7 @@ export function ImportTransactions() {
                 </p>
                 <Button
                   onClick={handleImport}
-                  disabled={importing || ready.length === 0 || tooMany || !!loadError}
+                  disabled={importing || creating !== null || ready.length === 0 || tooMany || !!loadError}
                 >
                   {importing
                     ? t('Importing…')
