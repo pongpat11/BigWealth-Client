@@ -8,7 +8,8 @@ import { Icon } from '@/components/ui/Icon'
 import { Sheet } from '@/components/ui/Sheet'
 import { ApiError } from '@/lib/api'
 import { listAccounts, type Account } from '@/lib/accounts'
-import { formatDateTime, formatPercent } from '@/lib/format'
+import { formatDate, formatDateTime, formatPercent } from '@/lib/format'
+import { nextDueDate, toDateKey } from '@/lib/dueDate'
 import { deleteHolding, getPortfolio, holdingQuantityText, type Holding } from '@/lib/portfolio'
 import { useDeletedHolding } from '@/lib/holdingHandoff'
 import { useUndoableDelete } from '@/lib/useUndoableDelete'
@@ -301,7 +302,10 @@ function AccountDetailView({ id }: { id: string }) {
 
   const isDebt = account.type === 'debt'
   const isInvestment = account.type === 'investment'
-  const typeLabel = ACCOUNT_TYPES.find((t) => t.value === account.type)?.label ?? account.type
+  const isCard = isDebt && account.debtKind === 'credit_card'
+  const typeLabel = isCard
+    ? t('Credit card')
+    : (ACCOUNT_TYPES.find((t) => t.value === account.type)?.label ?? account.type)
   const details: [string, string][] = [
     [t('Type'), typeLabel],
     [t('Currency'), account.currency],
@@ -309,6 +313,23 @@ function AccountDetailView({ id }: { id: string }) {
     ...(account.interestRate != null ? [[t('Interest'), t('{rate}% a year', { rate: account.interestRate })] as [string, string]] : []),
     ...(account.minPayment != null
       ? [[t('Minimum payment'), t('{amount}/mo', { amount: formatMoney(account.minPayment, account.currency) })] as [string, string]]
+      : []),
+    ...(isCard && account.creditLimit != null
+      ? [[t('Credit limit'), formatMoney(account.creditLimit, account.currency)] as [string, string]]
+      : []),
+    ...(isCard && account.statementDay != null
+      ? [[t('Statement day'), t('Day {n}', { n: account.statementDay })] as [string, string]]
+      : []),
+    ...(isDebt && account.dueDay != null
+      ? [
+          [
+            t('Payment due day'),
+            t('Day {n} · next {date}', {
+              n: account.dueDay,
+              date: formatDate(toDateKey(nextDueDate(account.dueDay))),
+            }),
+          ] as [string, string],
+        ]
       : []),
   ]
 

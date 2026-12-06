@@ -279,6 +279,27 @@ export const th: Record<string, string> = {
   'Same as {strategy}': 'เท่ากับแบบ {strategy}',
   'Not in the payoff plan yet (add a minimum payment and interest rate):':
     'ยังไม่อยู่ในแผนปลดหนี้ (เพิ่มยอดผ่อนขั้นต่ำและอัตราดอกเบี้ย):',
+  Loan: 'เงินกู้',
+  'Credit card': 'บัตรเครดิต',
+  'Debt type': 'ประเภทหนี้',
+  'e.g. KBank Platinum': 'เช่น KBank Platinum',
+  'Credit limit': 'วงเงิน',
+  'Statement day': 'วันตัดรอบบัญชี',
+  'Payment due day': 'วันครบกำหนดชำระ',
+  'e.g. 25': 'เช่น 25',
+  'e.g. 15': 'เช่น 15',
+  'Enter a day of the month from 1 to 31.': 'กรอกวันที่ของเดือนระหว่าง 1 ถึง 31',
+  'With a due day, Home reminds you a few days before each payment.':
+    'ถ้าใส่วันครบกำหนด หน้าแรกจะเตือนล่วงหน้าก่อนถึงวันชำระทุกเดือน',
+  'Due {date}': 'ครบกำหนด {date}',
+  '{pct}% of {amount} limit used': 'ใช้ไป {pct}% ของวงเงิน {amount}',
+  '{name} payment due {when}': '{name} ครบกำหนดชำระ{when}',
+  '{name} payment was due yesterday': '{name} เลยกำหนดชำระมาแล้ว 1 วัน',
+  '{name} payment is {n} days overdue': '{name} เลยกำหนดชำระมาแล้ว {n} วัน',
+  '{owed} owed · minimum {min}': 'ยอดค้าง {owed} · ขั้นต่ำ {min}',
+  '{owed} owed': 'ยอดค้าง {owed}',
+  'Day {n}': 'วันที่ {n}',
+  'Day {n} · next {date}': 'วันที่ {n} · ครั้งถัดไป {date}',
 
   // Goals
   'Goal reached': 'ถึงเป้าหมายแล้ว',

@@ -164,9 +164,57 @@ describe('Debts page', () => {
         interestRate: 16,
         minPayment: null,
         originalAmount: null,
+        debtKind: 'loan',
+        dueDay: null,
       }),
     )
     expect(await screen.findByText('Credit Card')).toBeInTheDocument()
+  })
+
+  it('adds a credit card with its limit, statement day and due day', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue([])
+    vi.mocked(api.createAccount).mockImplementation(async (input) =>
+      debt({ ...input, id: 'new', currentBalance: input.balance ?? 0 } as Partial<Account>),
+    )
+    const user = userEvent.setup()
+    render(<Debts />)
+
+    await user.click(await screen.findByRole('button', { name: /^add$/i }))
+    await user.click(screen.getByRole('button', { name: 'Credit card' }))
+    expect(screen.queryByLabelText('Originally borrowed')).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('Name'), 'KBank Platinum')
+    await user.type(screen.getByLabelText('Amount owed'), '20000')
+    await user.type(screen.getByLabelText('Credit limit'), '80000')
+    await user.type(screen.getByLabelText('Statement day'), '25')
+    await user.type(screen.getByLabelText('Payment due day'), '15')
+    await user.click(screen.getByRole('button', { name: /add debt/i }))
+
+    await waitFor(() =>
+      expect(api.createAccount).toHaveBeenCalledWith(
+        expect.objectContaining({
+          debtKind: 'credit_card',
+          creditLimit: 80000,
+          statementDay: 25,
+          dueDay: 15,
+        }),
+      ),
+    )
+    expect(vi.mocked(api.createAccount).mock.calls[0][0]).not.toHaveProperty('originalAmount')
+    expect(await screen.findByText('25% of ฿80,000 limit used')).toBeInTheDocument()
+    expect(screen.getByText(/Due \d+/)).toBeInTheDocument()
+  })
+
+  it('rejects a due day outside 1-31', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue([card])
+    const user = userEvent.setup()
+    render(<Debts />)
+
+    await user.click(await screen.findByRole('button', { name: /edit debt credit card/i }))
+    await user.type(screen.getByLabelText('Payment due day'), '32')
+    await user.click(screen.getByRole('button', { name: /save changes/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/1 to 31/)
+    expect(api.updateAccount).not.toHaveBeenCalled()
   })
 
   it('rejects an interest rate above 100', async () => {
@@ -215,5 +263,21 @@ describe('Debts page', () => {
     await user.click(screen.getByRole('button', { name: /dismiss/i }))
 
     await waitFor(() => expect(api.deleteAccount).toHaveBeenCalledWith('card'))
+  })
+
+  it('keeps the amount borrowed when a loan is switched to a credit card', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue([car])
+    vi.mocked(api.updateAccount).mockResolvedValue({ ...car, debtKind: 'credit_card' })
+    const user = userEvent.setup()
+    render(<Debts />)
+
+    await user.click(await screen.findByRole('button', { name: /edit debt car loan/i }))
+    await user.click(screen.getByRole('button', { name: 'Credit card' }))
+    await user.click(screen.getByRole('button', { name: /save changes/i }))
+
+    await waitFor(() => expect(api.updateAccount).toHaveBeenCalled())
+    const [, payload] = vi.mocked(api.updateAccount).mock.calls[0]
+    expect(payload).toMatchObject({ debtKind: 'credit_card', creditLimit: null, statementDay: null })
+    expect(payload).not.toHaveProperty('originalAmount')
   })
 })
