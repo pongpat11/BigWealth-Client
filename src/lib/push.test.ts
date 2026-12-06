@@ -1,9 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { pushState, urlBase64ToUint8Array } from './push'
+import { disablePush, keyMatches, pushState, syncPush, urlBase64ToUint8Array } from './push'
+import * as api from './api'
 
 const config = { enabled: true, publicKey: 'BOrA' }
 
-function stubBrowser({ subscribed = false, permission = 'default', ua = 'Mozilla/5.0 (Linux; Android 14)' } = {}) {
+const fakeSub = (key: number[]) => ({
+  endpoint: 'https://push.example/1',
+  options: { applicationServerKey: new Uint8Array(key).buffer },
+  toJSON: () => ({ keys: { p256dh: 'p', auth: 'a' } }),
+  unsubscribe: vi.fn(async () => true),
+})
+
+function stubBrowser({
+  subscribed = false as boolean | ReturnType<typeof fakeSub>,
+  permission = 'default',
+  ua = 'Mozilla/5.0 (Linux; Android 14)',
+} = {}) {
+  const current = subscribed === true ? { endpoint: 'https://push' } : subscribed || null
   vi.stubEnv('PROD', true)
   vi.stubGlobal('PushManager', class {})
   vi.stubGlobal('Notification', { permission })
@@ -12,7 +25,7 @@ function stubBrowser({ subscribed = false, permission = 'default', ua = 'Mozilla
     configurable: true,
     value: {
       getRegistration: async () => ({
-        pushManager: { getSubscription: async () => (subscribed ? { endpoint: 'https://push' } : null) },
+        pushManager: { getSubscription: async () => current },
       }),
     },
   })
@@ -49,5 +62,43 @@ describe('pushState', () => {
     expect(await pushState(config)).toBe('on')
     stubBrowser({ permission: 'denied' })
     expect(await pushState(config)).toBe('denied')
+  })
+})
+
+describe('keyMatches / syncPush / disablePush', () => {
+  // 'BOrA' decodes to [4, 234, 192].
+  it('compares the subscription key with the server key', () => {
+    expect(keyMatches(fakeSub([4, 234, 192]) as unknown as PushSubscription, 'BOrA')).toBe(true)
+    expect(keyMatches(fakeSub([1, 2, 3]) as unknown as PushSubscription, 'BOrA')).toBe(false)
+  })
+
+  it('re-registers a matching subscription with the language and timezone', async () => {
+    const fetch = vi.spyOn(api, 'apiFetch').mockResolvedValue(undefined)
+    stubBrowser({ subscribed: fakeSub([4, 234, 192]) })
+    expect(await syncPush(config)).toBe('on')
+    expect(fetch).toHaveBeenCalledWith(
+      '/push/subscriptions',
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.objectContaining({ endpoint: 'https://push.example/1', language: expect.any(String), timezone: expect.any(String) }),
+      }),
+    )
+  })
+
+  it('drops a subscription made with old keys', async () => {
+    const fetch = vi.spyOn(api, 'apiFetch').mockResolvedValue(undefined)
+    const stale = fakeSub([1, 2, 3])
+    stubBrowser({ subscribed: stale })
+    expect(await syncPush(config)).toBe('off')
+    expect(stale.unsubscribe).toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('unsubscribes locally even when the server cannot be told', async () => {
+    vi.spyOn(api, 'apiFetch').mockRejectedValue(new Error('offline'))
+    const sub = fakeSub([4, 234, 192])
+    stubBrowser({ subscribed: sub })
+    expect(await disablePush('token')).toBe('off')
+    expect(sub.unsubscribe).toHaveBeenCalled()
   })
 })

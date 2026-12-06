@@ -317,6 +317,12 @@ export const th: Record<string, string> = {
   'Turn off': 'ปิด',
   'Test notification sent.': 'ส่งการแจ้งเตือนทดสอบแล้ว',
   'Something went wrong. Try again.': 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง',
+  "Couldn't confirm reminders with the server. Turn them on again.":
+    'ยืนยันการแจ้งเตือนกับเซิร์ฟเวอร์ไม่สำเร็จ กรุณาเปิดอีกครั้ง',
+  "Couldn't load notification settings.": 'โหลดการตั้งค่าการแจ้งเตือนไม่สำเร็จ',
+  Retry: 'ลองใหม่',
+  'No device received it. Turn reminders off and on again.':
+    'ไม่มีเครื่องไหนได้รับ ลองปิดแล้วเปิดการแจ้งเตือนอีกครั้ง',
 
   // Goals
   'Goal reached': 'ถึงเป้าหมายแล้ว',

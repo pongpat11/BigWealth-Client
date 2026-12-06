@@ -22,8 +22,8 @@ export interface PushConfig {
   publicKey: string | null
 }
 
-function auth() {
-  return { token: getAccessToken() ?? undefined }
+function auth(token = getAccessToken()) {
+  return { token: token ?? undefined }
 }
 
 export function getPushConfig(): Promise<PushConfig> {
@@ -88,21 +88,20 @@ export function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
   return bytes
 }
 
+/** Whether a subscription was made with the server's current VAPID key. */
+export function keyMatches(sub: PushSubscription, publicKey: string): boolean {
+  const current = sub.options?.applicationServerKey
+  if (!current) return false
+  const a = new Uint8Array(current)
+  const b = urlBase64ToUint8Array(publicKey)
+  return a.length === b.length && a.every((byte, i) => byte === b[i])
+}
+
 /**
- * Ask for permission, subscribe this device and register it with the server.
- * Resolves to the new state ('denied' if the user said no).
+ * Tell the server about this device's subscription, with the current
+ * language and timezone (the server upserts by endpoint).
  */
-export async function enablePush(config: PushConfig): Promise<PushState> {
-  if (!config.publicKey) return 'server-off'
-  const permission = await Notification.requestPermission()
-  if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'off'
-  const reg = await navigator.serviceWorker.ready
-  const sub =
-    (await reg.pushManager.getSubscription()) ??
-    (await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(config.publicKey),
-    }))
+async function register(sub: PushSubscription): Promise<void> {
   const json = sub.toJSON()
   await apiFetch<void>('/push/subscriptions', {
     method: 'POST',
@@ -114,19 +113,76 @@ export async function enablePush(config: PushConfig): Promise<PushState> {
     },
     ...auth(),
   })
+}
+
+/**
+ * Ask for permission, subscribe this device and register it with the server.
+ * Resolves to the new state ('denied' if the user said no).
+ */
+export async function enablePush(config: PushConfig): Promise<PushState> {
+  if (!config.publicKey) return 'server-off'
+  const permission = await Notification.requestPermission()
+  if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'off'
+  const reg = await navigator.serviceWorker.ready
+  let sub = await reg.pushManager.getSubscription()
+  // Made with keys the server no longer has: every push would be refused.
+  if (sub && !keyMatches(sub, config.publicKey)) {
+    await sub.unsubscribe()
+    sub = null
+  }
+  sub ??= await reg.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(config.publicKey),
+  })
+  await register(sub)
   return 'on'
 }
 
-/** Unsubscribe this device and tell the server to forget it. */
-export async function disablePush(): Promise<PushState> {
+/**
+ * Make sure the server has this device's subscription, with today's language
+ * and timezone. A subscription made with old VAPID keys is dropped. Resolves
+ * to the state; throws if the server couldn't be told.
+ */
+export async function syncPush(config: PushConfig): Promise<PushState> {
+  const sub = await currentSubscription()
+  if (!sub) return 'off'
+  if (!config.publicKey || !keyMatches(sub, config.publicKey)) {
+    await sub.unsubscribe()
+    return 'off'
+  }
+  await register(sub)
+  return 'on'
+}
+
+/** On app start: re-register a subscribed device. Never throws. */
+export async function resyncPush(): Promise<void> {
+  try {
+    if (!supported() || !(await currentSubscription())) return
+    const config = await getPushConfig()
+    if (config.enabled) await syncPush(config)
+  } catch {
+    // Offline or server asleep: Settings or the next start tries again.
+  }
+}
+
+/**
+ * Unsubscribe this device, then ask the server to forget it (in the
+ * background and best effort:
+ * if that fails, the server drops it on the next push, which the push
+ * service answers with 410). `token` lets logout pass the token it is
+ * about to clear.
+ */
+export async function disablePush(token = getAccessToken()): Promise<PushState> {
   const sub = await currentSubscription()
   if (sub) {
-    await apiFetch<void>('/push/subscriptions/remove', {
-      method: 'POST',
-      body: { endpoint: sub.endpoint },
-      ...auth(),
-    })
+    const { endpoint } = sub
     await sub.unsubscribe()
+    // Not awaited: a slow (waking) server mustn't hold up logout or the UI.
+    void apiFetch<void>('/push/subscriptions/remove', {
+      method: 'POST',
+      body: { endpoint },
+      ...auth(token),
+    }).catch(() => undefined)
   }
   return 'off'
 }

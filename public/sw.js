@@ -90,9 +90,14 @@ self.addEventListener('notificationclick', (event) => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const open = windows.find((w) => w.url.startsWith(SHELL))
       if (open) {
-        await open.focus()
-        if ('navigate' in open) await open.navigate(target)
-        return
+        try {
+          // navigate() only works on windows this worker controls.
+          const moved = await open.navigate(target)
+          await (moved ?? open).focus()
+          return
+        } catch {
+          // Not controlled (e.g. opened by a hard reload): open a new window.
+        }
       }
       await self.clients.openWindow(target)
     })(),

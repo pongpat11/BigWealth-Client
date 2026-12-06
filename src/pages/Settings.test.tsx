@@ -25,6 +25,7 @@ vi.mock('@/lib/push', () => ({
   enablePush: vi.fn(),
   disablePush: vi.fn(),
   sendTestPush: vi.fn(),
+  syncPush: vi.fn(async () => 'on'),
 }))
 
 const user = {
@@ -185,6 +186,38 @@ describe('Settings page', () => {
       renderPage()
       await u.click(await screen.findByRole('button', { name: /turn on payment reminders/i }))
       expect(await screen.findByRole('alert')).toHaveTextContent(/not set up on the server/)
+    })
+
+    it('re-registers a subscribed device and offers to turn on again if that fails', async () => {
+      vi.mocked(auth.me).mockResolvedValue(user)
+      vi.mocked(push.pushState).mockResolvedValue('on')
+      vi.mocked(push.syncPush).mockRejectedValueOnce(new Error('offline'))
+      renderPage()
+      expect(await screen.findByRole('button', { name: /turn on payment reminders/i })).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(/couldn't confirm reminders/i)
+      expect(push.syncPush).toHaveBeenCalledWith({ enabled: true, publicKey: 'key' })
+    })
+
+    it('says so when no device received the test', async () => {
+      vi.mocked(auth.me).mockResolvedValue(user)
+      vi.mocked(push.pushState).mockResolvedValue('on')
+      vi.mocked(push.sendTestPush).mockResolvedValue(0)
+      const u = userEvent.setup()
+      renderPage()
+      await u.click(await screen.findByRole('button', { name: /send a test/i }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(/no device received it/i)
+    })
+
+    it('reports a failed load with a retry instead of blaming the server setup', async () => {
+      vi.mocked(auth.me).mockResolvedValue(user)
+      vi.mocked(push.getPushConfig).mockRejectedValueOnce(new Error('offline'))
+      vi.mocked(push.pushState).mockResolvedValue('off')
+      const u = userEvent.setup()
+      renderPage()
+      expect(await screen.findByText(/couldn't load notification settings/i)).toBeInTheDocument()
+      expect(screen.queryByText(/not set up on the server/i)).not.toBeInTheDocument()
+      await u.click(screen.getByRole('button', { name: /retry/i }))
+      expect(await screen.findByRole('button', { name: /turn on payment reminders/i })).toBeInTheDocument()
     })
   })
 })

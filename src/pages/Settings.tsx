@@ -15,6 +15,7 @@ import {
   getPushConfig,
   pushState,
   sendTestPush,
+  syncPush,
   type PushConfig,
   type PushState,
 } from '@/lib/push'
@@ -292,25 +293,46 @@ const PUSH_NOTES: Partial<Record<PushState, string>> = {
 
 function NotificationsCard() {
   const [config, setConfig] = useState<PushConfig | null>(null)
-  const [state, setState] = useState<PushState | null>(null)
+  // 'load-error': couldn't reach the server to read the push settings.
+  const [state, setState] = useState<PushState | 'load-error' | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let active = true
-    getPushConfig()
-      .catch((): PushConfig => ({ enabled: false, publicKey: null }))
-      .then(async (c) => {
-        const next = await pushState(c)
-        if (!active) return
-        setConfig(c)
-        setState(next)
-      })
-      .catch(() => active && setState('unsupported'))
+    ;(async () => {
+      let c: PushConfig
+      try {
+        c = await getPushConfig()
+      } catch {
+        if (active) setState('load-error')
+        return
+      }
+      let next = await pushState(c)
+      if (next === 'on') {
+        // Subscribed here: make sure the server still has it (and today's
+        // language and timezone), or offer to turn it on again.
+        try {
+          next = await syncPush(c)
+        } catch {
+          next = 'off'
+          if (active) {
+            setMessage({
+              tone: 'error',
+              text: t("Couldn't confirm reminders with the server. Turn them on again."),
+            })
+          }
+        }
+      }
+      if (!active) return
+      setConfig(c)
+      setState(next)
+    })().catch(() => active && setState('unsupported'))
     return () => {
       active = false
     }
-  }, [])
+  }, [attempt])
 
   async function run(action: () => Promise<PushState | void>, success?: string) {
     setBusy(true)
@@ -322,14 +344,14 @@ function NotificationsCard() {
     } catch (err) {
       setMessage({
         tone: 'error',
-        text: err instanceof ApiError ? err.message : t('Something went wrong. Try again.'),
+        text: err instanceof Error && err.message ? err.message : t('Something went wrong. Try again.'),
       })
     } finally {
       setBusy(false)
     }
   }
 
-  const note = state ? PUSH_NOTES[state] : undefined
+  const note = state && state !== 'load-error' ? PUSH_NOTES[state] : undefined
   return (
     <Card>
       <CardHeader title={t('Notifications')} />
@@ -340,6 +362,23 @@ function NotificationsCard() {
         {message && <Notice tone={message.tone}>{message.text}</Notice>}
         {state === null && <p className="text-sm text-[var(--color-muted)]">{t('Loading…')}</p>}
         {note && <p className="text-sm text-[var(--color-ink)]">{note}</p>}
+        {state === 'load-error' && (
+          <div className="flex items-center justify-between gap-3">
+            <p role="alert" className="text-sm text-[var(--color-loss)]">
+              {t("Couldn't load notification settings.")}
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setState(null)
+                setAttempt((n) => n + 1)
+              }}
+            >
+              {t('Retry')}
+            </Button>
+          </div>
+        )}
         {state === 'off' && config && (
           <Button className="w-full" disabled={busy} onClick={() => run(() => enablePush(config))}>
             <Bell size={16} aria-hidden />
@@ -356,7 +395,13 @@ function NotificationsCard() {
                 variant="secondary"
                 className="flex-1"
                 disabled={busy}
-                onClick={() => run(async () => void (await sendTestPush()), t('Test notification sent.'))}
+                onClick={() =>
+                  run(async () => {
+                    if ((await sendTestPush()) === 0) {
+                      throw new Error(t('No device received it. Turn reminders off and on again.'))
+                    }
+                  }, t('Test notification sent.'))
+                }
               >
                 <Send size={16} aria-hidden />
                 {t('Send a test')}

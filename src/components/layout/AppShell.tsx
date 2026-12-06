@@ -6,6 +6,7 @@ import { logout } from '@/lib/auth'
 import { t } from '@/lib/i18n'
 import { navItem, useNavLayout, type NavItem } from '@/lib/nav'
 import { runRecurring } from '@/lib/recurring'
+import { resyncPush } from '@/lib/push'
 import { QuickAddProvider } from '@/components/QuickAdd'
 import { ErrorBoundary } from './ErrorBoundary'
 import { NavCustomizerProvider, useNavCustomizer } from './NavCustomizer'
@@ -144,6 +145,9 @@ export function AppShell() {
         if (live && created > 0) setDataVersion((v) => v + 1)
       })
       .catch(() => undefined) // offline or older server: nothing to add
+    // Keep the server's copy of this device's push subscription current
+    // (language, timezone, still registered).
+    void resyncPush()
     return () => {
       live = false
     }
