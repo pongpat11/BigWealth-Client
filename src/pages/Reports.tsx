@@ -28,6 +28,8 @@ import {
   DividendsCard,
   GoalsCard,
 } from '@/components/reports/ReportWealth'
+import { Change } from '@/components/reports/Change'
+import { YearCompare } from '@/components/reports/YearCompare'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ApiError } from '@/lib/api'
 import { formatDate, formatSignedTHB, formatTHB } from '@/lib/format'
@@ -91,9 +93,6 @@ function dateRangeLabel(from: string, to: string): string {
 /** Bar colours for accounts, which have no colour of their own. */
 const ACCOUNT_COLORS = ['#3b82f6', '#14b8a6', '#8b5cf6', '#f97316', '#ec4899', '#84cc16']
 
-/** Percent changes above this are shown as ">+999%". */
-const MAX_CHANGE = 999
-
 /** Average days in a month, to turn a daily average into a monthly one. */
 const DAYS_PER_MONTH = 365.25 / 12
 
@@ -120,28 +119,6 @@ function downloadCsv(report: Report) {
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
-}
-
-/**
- * "+12%" against the previous period, green when the move is good (income up,
- * spending down) and red when it is not.
- */
-function Change({ pct, upIsGood }: { pct: number; upIsGood: boolean }) {
-  const rounded = Math.round(pct)
-  const color =
-    rounded === 0
-      ? 'text-[var(--color-muted)]'
-      : rounded > 0 === upIsGood
-        ? 'text-[var(--color-gain)]'
-        : 'text-[var(--color-loss)]'
-  // Against a tiny previous amount the figure means little; cap the text.
-  const text = rounded > MAX_CHANGE ? `>+${MAX_CHANGE}%` : `${rounded > 0 ? '+' : ''}${rounded}%`
-  return (
-    <span className={`tnum text-xs font-semibold ${color}`} title={t('vs previous period')}>
-      {text}
-      <span className="sr-only"> {t('vs previous period')}</span>
-    </span>
-  )
 }
 
 function Stat({
@@ -312,7 +289,47 @@ function CategoryBreakdown({
   )
 }
 
+/** "Overview" | "Year vs year": which report the page shows, kept in the URL. */
+function ViewTabs({ view }: { view: 'overview' | 'years' }) {
+  const [, setParams] = useSearchParams()
+  const tabs = [
+    { value: 'overview', label: t('Overview') },
+    { value: 'years', label: t('Year vs year') },
+  ] as const
+  return (
+    <div className="flex gap-1 rounded-xl bg-[var(--color-canvas)] p-1" role="tablist" aria-label={t('Report view')}>
+      {tabs.map((tab) => (
+        <button
+          key={tab.value}
+          type="button"
+          role="tab"
+          aria-selected={view === tab.value}
+          // Each view keeps its own settings; switching starts the other afresh.
+          onClick={() => view !== tab.value && setParams(tab.value === 'years' ? { view: 'years' } : {}, { replace: true })}
+          className={
+            'flex-1 rounded-lg px-2 py-2 text-sm font-semibold transition-colors ' +
+            (view === tab.value
+              ? 'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-sm'
+              : 'text-[var(--color-muted)]')
+          }
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function Reports() {
+  const [params] = useSearchParams()
+  return params.get('view') === 'years' ? (
+    <YearCompare tabs={<ViewTabs view="years" />} />
+  ) : (
+    <ReportOverview />
+  )
+}
+
+function ReportOverview() {
   // The range lives in the URL, so coming back from a "View transactions" link
   // (or reloading) keeps the dates picked.
   const [params, setParams] = useSearchParams()
@@ -439,6 +456,8 @@ export function Reports() {
                 : t('Custom range')
         }
       />
+
+      <ViewTabs view="overview" />
 
       <div className="flex gap-2" role="group" aria-label={t('Report range')}>
         {PERIODS.map((r) => (

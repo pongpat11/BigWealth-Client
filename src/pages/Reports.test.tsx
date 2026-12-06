@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Reports } from './Reports'
 import * as api from '@/lib/reports'
 import type { Report } from '@/lib/reports'
@@ -551,5 +551,111 @@ describe('Reports page', () => {
     vi.mocked(api.getReport).mockRejectedValue(new Error('boom'))
     renderReports()
     expect(await screen.findByRole('alert')).toHaveTextContent(/could not load the report/i)
+  })
+})
+
+describe('Reports page, year vs year', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 6, 20, 12))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  // Two years cut at 20 Jul: food up, a gym membership dropped, travel new.
+  const thisYear: Report = {
+    ...report,
+    range: 'custom',
+    from: '2026-01-01',
+    to: '2026-07-20',
+    dataFrom: '2026-01-01',
+    months: report.months.map((m, i) => ({ ...m, month: `2026-0${5 + i}` })),
+    totalExpense: 100000,
+    recurringExpense: 45000,
+    spendingByCategory: [
+      { ...report.spendingByCategory[0], amount: 60000, monthly: [20000, 20000, 20000] },
+      { ...report.spendingByCategory[1], amount: 30000, monthly: [10000, 10000, 10000] },
+      { categoryId: 'travel', name: 'Travel', icon: null, color: null, amount: 10000, previousAmount: 0, monthly: [0, 0, 10000], subcategories: [] },
+    ],
+  }
+  const lastYear: Report = {
+    ...thisYear,
+    from: '2025-01-01',
+    to: '2025-07-20',
+    dataFrom: '2025-03-01',
+    months: thisYear.months.map((m) => ({ ...m, month: m.month.replace('2026', '2025') })),
+    totalIncome: 150000,
+    totalExpense: 80000,
+    recurringExpense: 40000,
+    spendingByCategory: [
+      { ...report.spendingByCategory[0], amount: 60000, monthly: [20000, 20000, 20000] },
+      { ...report.spendingByCategory[1], amount: 15000, monthly: [5000, 5000, 5000], subcategories: [] },
+      { categoryId: 'gym', name: 'Gym', icon: null, color: null, amount: 5000, previousAmount: 0, monthly: [5000, 0, 0], subcategories: [] },
+    ],
+  }
+
+  function renderYears(search = '?view=years') {
+    vi.mocked(api.getReport).mockImplementation(async (p) =>
+      typeof p !== 'string' && p.from.startsWith('2025') ? lastYear : thisYear,
+    )
+    return render(
+      <MemoryRouter initialEntries={[`/reports${search}`]}>
+        <Reports />
+      </MemoryRouter>,
+    )
+  }
+
+  it('compares this year with last, to the same date', async () => {
+    renderYears()
+    expect(await screen.findByText('What changed')).toBeInTheDocument()
+    expect(api.getReport).toHaveBeenCalledWith({ from: '2026-01-01', to: '2026-07-20' })
+    expect(api.getReport).toHaveBeenCalledWith({ from: '2025-01-01', to: '2025-07-20' })
+    expect(screen.getByText(/you spent ฿20,000 more \(\+25%\) in 2026 than in 2025/i)).toBeInTheDocument()
+    // Records for 2025 begin in March.
+    expect(screen.getByText(/records for 2025 start on/i)).toBeInTheDocument()
+    expect(screen.getByText(/new in 2026:/i).parentElement).toHaveTextContent('Travel (฿10,000)')
+    expect(screen.getByText(/not in 2026:/i).parentElement).toHaveTextContent('Gym (฿5,000)')
+    expect(screen.getByText(/at this pace you will spend about/i)).toBeInTheDocument()
+  })
+
+  it('opens a category to its sub-categories and both years of transactions', async () => {
+    renderYears()
+    await screen.findByText('Spending by category')
+    await userEvent.click(screen.getByRole('button', { name: /^Food/ }))
+    expect(screen.getByText('Groceries')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View 2025 transactions' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('from=2025-01-01&to=2025-07-20'),
+    )
+  })
+
+  it('switches to whole years and to income', async () => {
+    renderYears()
+    await screen.findByText('What changed')
+    await userEvent.click(screen.getByRole('button', { name: 'Full year' }))
+    await waitFor(() =>
+      expect(api.getReport).toHaveBeenCalledWith({ from: '2025-01-01', to: '2025-12-31' }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Income' }))
+    expect(await screen.findByText('Income by category')).toBeInTheDocument()
+  })
+
+  it('swaps the years', async () => {
+    renderYears('?view=years&y=2026&vs=2024')
+    await screen.findByText('What changed')
+    await userEvent.click(screen.getByRole('button', { name: 'Swap years' }))
+    expect(screen.getByLabelText('Year')).toHaveValue('2024')
+    expect(screen.getByLabelText('Compared with')).toHaveValue('2026')
+  })
+
+  it('opens from the overview tab', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    renderReports()
+    await screen.findByText('฿197,400')
+    vi.mocked(api.getReport).mockImplementation(async (p) =>
+      typeof p !== 'string' && p.from.startsWith('2025') ? lastYear : thisYear,
+    )
+    fireEvent.click(screen.getByRole('tab', { name: 'Year vs year' }))
+    expect(await screen.findByText('What changed')).toBeInTheDocument()
   })
 })
