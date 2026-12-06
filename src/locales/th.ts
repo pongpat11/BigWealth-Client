@@ -294,8 +294,12 @@ export const th: Record<string, string> = {
   'Due {date}': 'ครบกำหนด {date}',
   '{pct}% of {amount} limit used': 'ใช้ไป {pct}% ของวงเงิน {amount}',
   '{name} payment due {when}': '{name} ครบกำหนดชำระ{when}',
+  '{name} payment was due yesterday': '{name} เลยกำหนดชำระมาแล้ว 1 วัน',
+  '{name} payment is {n} days overdue': '{name} เลยกำหนดชำระมาแล้ว {n} วัน',
   '{owed} owed · minimum {min}': 'ยอดค้าง {owed} · ขั้นต่ำ {min}',
   '{owed} owed': 'ยอดค้าง {owed}',
+  'Day {n}': 'วันที่ {n}',
+  'Day {n} · next {date}': 'วันที่ {n} · ครั้งถัดไป {date}',
 
   // Goals
   'Goal reached': 'ถึงเป้าหมายแล้ว',

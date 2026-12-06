@@ -86,7 +86,12 @@ function assertInvestmentAccount(accountId: unknown): void {
 function withCurrentBalance(a: StoredAccount): Account {
   let income = 0
   let expense = 0
+  // Debts: latest payment in (any currency), like the server's lastPaymentAt.
+  let lastPaymentAt: string | null = null
   for (const t of transactions) {
+    const paysIn =
+      (t.type === 'transfer' && t.toAccountId === a.id) || (t.type === 'income' && t.accountId === a.id)
+    if (a.type === 'debt' && paysIn && (!lastPaymentAt || t.date > lastPaymentAt)) lastPaymentAt = t.date
     if (t.currency !== a.currency) continue
     // A transfer is an outflow from `accountId` and an inflow to `toAccountId`.
     if (t.type === 'transfer' && t.toAccountId === a.id) income += t.amount
@@ -97,7 +102,7 @@ function withCurrentBalance(a: StoredAccount): Account {
   const delta = a.type === 'debt' ? expense - income : income - expense
   const cashBalance = a.balance + delta
   const holdingsValue = holdingsValueOf(a)
-  return { ...a, cashBalance, holdingsValue, currentBalance: cashBalance + holdingsValue }
+  return { ...a, cashBalance, holdingsValue, currentBalance: cashBalance + holdingsValue, lastPaymentAt }
 }
 
 interface TxSeed {

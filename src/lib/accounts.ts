@@ -32,6 +32,8 @@ export interface Account {
   statementDay?: number | null // 1-31
   /** Day of the month payment is due (any debt). */
   dueDay?: number | null // 1-31
+  /** Debts: when the latest payment came in (ISO), or null. Server-computed. */
+  lastPaymentAt?: string | null
   createdAt: string
 }
 

@@ -175,6 +175,7 @@ describe('AccountDetail', () => {
     expect(balance).toHaveTextContent('฿32,500')
     expect(balance).not.toHaveTextContent('-฿32,500')
     expect(screen.getByText('16% a year')).toBeInTheDocument()
+    expect(screen.getByText('Debt')).toBeInTheDocument()
     expect(screen.getByText('Dinner')).toBeInTheDocument()
     expect(txApi.listTransactionPage).toHaveBeenCalledWith({ accountId: 'card' }, undefined, 30)
   })
@@ -232,5 +233,19 @@ describe('AccountDetail', () => {
     await user.click(screen.getByRole('button', { name: /delete/i }))
     expect(await screen.findByText('Accounts list (delete card)')).toBeInTheDocument()
     expect(accountsApi.deleteAccount).not.toHaveBeenCalled()
+  })
+
+  it('shows a credit card’s limit, statement day and due day', async () => {
+    vi.mocked(accountsApi.listAccounts).mockResolvedValue([
+      { ...card, debtKind: 'credit_card', creditLimit: 80000, statementDay: 25, dueDay: 15 },
+    ])
+    vi.mocked(txApi.listTransactionPage).mockResolvedValue({ items: [], nextCursor: null })
+    renderAt('/accounts/card')
+
+    await screen.findByRole('heading', { name: 'KBank Credit Card' })
+    expect(screen.getByText('Credit card')).toBeInTheDocument()
+    expect(screen.getByText('฿80,000')).toBeInTheDocument()
+    expect(screen.getByText('Day 25')).toBeInTheDocument()
+    expect(screen.getByText(/^Day 15 · next /)).toBeInTheDocument()
   })
 })

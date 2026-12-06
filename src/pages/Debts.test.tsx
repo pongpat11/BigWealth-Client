@@ -165,8 +165,6 @@ describe('Debts page', () => {
         minPayment: null,
         originalAmount: null,
         debtKind: 'loan',
-        creditLimit: null,
-        statementDay: null,
         dueDay: null,
       }),
     )
@@ -198,10 +196,10 @@ describe('Debts page', () => {
           creditLimit: 80000,
           statementDay: 25,
           dueDay: 15,
-          originalAmount: null,
         }),
       ),
     )
+    expect(vi.mocked(api.createAccount).mock.calls[0][0]).not.toHaveProperty('originalAmount')
     expect(await screen.findByText('25% of ฿80,000 limit used')).toBeInTheDocument()
     expect(screen.getByText(/Due \d+/)).toBeInTheDocument()
   })
@@ -265,5 +263,21 @@ describe('Debts page', () => {
     await user.click(screen.getByRole('button', { name: /dismiss/i }))
 
     await waitFor(() => expect(api.deleteAccount).toHaveBeenCalledWith('card'))
+  })
+
+  it('keeps the amount borrowed when a loan is switched to a credit card', async () => {
+    vi.mocked(api.listAccounts).mockResolvedValue([car])
+    vi.mocked(api.updateAccount).mockResolvedValue({ ...car, debtKind: 'credit_card' })
+    const user = userEvent.setup()
+    render(<Debts />)
+
+    await user.click(await screen.findByRole('button', { name: /edit debt car loan/i }))
+    await user.click(screen.getByRole('button', { name: 'Credit card' }))
+    await user.click(screen.getByRole('button', { name: /save changes/i }))
+
+    await waitFor(() => expect(api.updateAccount).toHaveBeenCalled())
+    const [, payload] = vi.mocked(api.updateAccount).mock.calls[0]
+    expect(payload).toMatchObject({ debtKind: 'credit_card', creditLimit: null, statementDay: null })
+    expect(payload).not.toHaveProperty('originalAmount')
   })
 })

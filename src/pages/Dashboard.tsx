@@ -236,7 +236,7 @@ export function Dashboard() {
             </Card>
           </div>
 
-          <AlertsCard />
+          <AlertsCard accounts={accounts} />
 
           {/* Cash flow */}
           <Card>

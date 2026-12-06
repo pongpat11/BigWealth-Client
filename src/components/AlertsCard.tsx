@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarClock, ChevronRight, TriangleAlert } from 'lucide-react'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
-import { listAccounts } from '@/lib/accounts'
-import { buildAlerts, type Alert, type AlertTone } from '@/lib/alerts'
-import { getBudgets } from '@/lib/budgets'
-import { listGoals } from '@/lib/goals'
-import { listRecurring } from '@/lib/recurring'
+import type { Account } from '@/lib/accounts'
+import { buildAlerts, type AlertTone } from '@/lib/alerts'
+import { getBudgets, type Budget } from '@/lib/budgets'
+import { listGoals, type Goal } from '@/lib/goals'
+import { listRecurring, type RecurringRule } from '@/lib/recurring'
 import { monthKey } from '@/lib/format'
 import { t } from '@/lib/i18n'
 
@@ -16,32 +16,42 @@ const TONE_STYLE: Record<AlertTone, string> = {
   info: 'bg-brand-500/10 text-brand-600',
 }
 
+interface Sources {
+  budgets: Budget[]
+  recurring: RecurringRule[]
+  goals: Goal[]
+}
+
 /**
  * Dashboard "Heads up" list. Each source loads on its own and a failure only
  * drops that source's alerts; with nothing to say the card isn't shown.
+ * `accounts` comes from the Dashboard, which already loads them (debt
+ * payment reminders); null while loading.
  */
-export function AlertsCard() {
-  const [alerts, setAlerts] = useState<Alert[]>([])
+export function AlertsCard({ accounts }: { accounts: Account[] | null }) {
+  const [sources, setSources] = useState<Sources | null>(null)
 
   useEffect(() => {
     let live = true
-    Promise.allSettled([getBudgets(monthKey()), listRecurring(), listGoals(), listAccounts()]).then(
-      ([budgets, recurring, goals, accounts]) => {
+    Promise.allSettled([getBudgets(monthKey()), listRecurring(), listGoals()]).then(
+      ([budgets, recurring, goals]) => {
         if (!live) return
-        setAlerts(
-          buildAlerts({
-            budgets: budgets.status === 'fulfilled' ? budgets.value.items : [],
-            recurring: recurring.status === 'fulfilled' ? recurring.value : [],
-            goals: goals.status === 'fulfilled' ? goals.value : [],
-            debts: accounts.status === 'fulfilled' ? accounts.value : [],
-          }),
-        )
+        setSources({
+          budgets: budgets.status === 'fulfilled' ? budgets.value.items : [],
+          recurring: recurring.status === 'fulfilled' ? recurring.value : [],
+          goals: goals.status === 'fulfilled' ? goals.value : [],
+        })
       },
     )
     return () => {
       live = false
     }
   }, [])
+
+  const alerts = useMemo(
+    () => (sources ? buildAlerts({ ...sources, debts: accounts ?? [] }) : []),
+    [sources, accounts],
+  )
 
   if (alerts.length === 0) return null
 

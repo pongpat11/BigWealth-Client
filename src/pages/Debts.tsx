@@ -118,16 +118,17 @@ function DebtForm({
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const owed = balance.trim() === '' ? 0 : Number(balance)
-    // Fields the other kind doesn't show are cleared, so switching kinds
-    // doesn't leave stale details behind.
+    // Only the fields this kind shows are sent; the other kind's details stay
+    // stored (just hidden), so switching kinds by mistake loses nothing.
+    const kindFields = card
+      ? { creditLimit: optionalNumber(limit), statementDay: optionalDay(statementDay) }
+      : { originalAmount: optionalNumber(original) }
     const loan = {
       interestRate: optionalNumber(rate),
       minPayment: optionalNumber(minPayment),
-      originalAmount: card ? null : optionalNumber(original),
       debtKind: kind,
-      creditLimit: card ? optionalNumber(limit) : null,
-      statementDay: card ? optionalDay(statementDay) : null,
       dueDay: optionalDay(dueDay),
+      ...kindFields,
     }
     if (!name.trim()) {
       setError(t('Enter a name.'))
@@ -141,15 +142,16 @@ function DebtForm({
       setError(t('Interest rate must be between 0 and 100.'))
       return
     }
+    const nonNegative = (n: number | null | undefined) => n == null || n >= 0
     if (
-      (loan.minPayment !== null && !(loan.minPayment >= 0)) ||
-      (loan.originalAmount !== null && !(loan.originalAmount >= 0)) ||
-      (loan.creditLimit !== null && !(loan.creditLimit >= 0))
+      !nonNegative(loan.minPayment) ||
+      !nonNegative(kindFields.originalAmount) ||
+      !nonNegative(kindFields.creditLimit)
     ) {
       setError(t('Amounts cannot be negative.'))
       return
     }
-    if (Number.isNaN(loan.statementDay) || Number.isNaN(loan.dueDay)) {
+    if (Number.isNaN(kindFields.statementDay) || Number.isNaN(loan.dueDay)) {
       setError(t('Enter a day of the month from 1 to 31.'))
       return
     }
