@@ -88,6 +88,12 @@ export async function changePassword(
 
 export async function logout(): Promise<void> {
   const refreshToken = localStorage.getItem(REFRESH_KEY)
+  // Stop payment reminders (debt names and amounts) reaching this device.
+  // Best effort; push.ts is loaded lazily because it imports this module.
+  const accessToken = getAccessToken()
+  await import('./push')
+    .then(({ disablePush }) => disablePush(accessToken))
+    .catch(() => undefined)
   clearTokens()
   if (refreshToken) {
     // Best-effort revoke; ignore failures so logout always succeeds locally.

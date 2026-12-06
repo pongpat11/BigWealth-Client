@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronRight, Languages, LogOut, Monitor, Moon, Sun } from 'lucide-react'
+import { Bell, BellOff, ChevronRight, Languages, LogOut, Monitor, Moon, Send, Sun } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -9,6 +9,16 @@ import { useNavCustomizer } from '@/components/layout/NavCustomizer'
 import { ApiError } from '@/lib/api'
 import { changePassword, logout, me, updateProfile, type AuthUser } from '@/lib/auth'
 import { browserTimezone } from '@/lib/format'
+import {
+  disablePush,
+  enablePush,
+  getPushConfig,
+  pushState,
+  sendTestPush,
+  syncPush,
+  type PushConfig,
+  type PushState,
+} from '@/lib/push'
 import { getLanguagePreference, reloadPage, setLanguagePreference, t, type LanguagePreference } from '@/lib/i18n'
 import {
   getThemePreference,
@@ -272,6 +282,142 @@ function PasswordCard() {
   )
 }
 
+const PUSH_NOTES: Partial<Record<PushState, string>> = {
+  unsupported: t("This browser can't show notifications."),
+  'needs-install': t(
+    'On iPhone, add BigWealth to your Home Screen first (Share → Add to Home Screen), then open it from there to turn on reminders.',
+  ),
+  'server-off': t("Notifications aren't set up on the server yet."),
+  denied: t('Notifications are blocked for this app. Allow them in your browser or phone settings.'),
+}
+
+function NotificationsCard() {
+  const [config, setConfig] = useState<PushConfig | null>(null)
+  // 'load-error': couldn't reach the server to read the push settings.
+  const [state, setState] = useState<PushState | 'load-error' | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ tone: 'error' | 'success'; text: string } | null>(null)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      let c: PushConfig
+      try {
+        c = await getPushConfig()
+      } catch {
+        if (active) setState('load-error')
+        return
+      }
+      let next = await pushState(c)
+      if (next === 'on') {
+        // Subscribed here: make sure the server still has it (and today's
+        // language and timezone), or offer to turn it on again.
+        try {
+          next = await syncPush(c)
+        } catch {
+          next = 'off'
+          if (active) {
+            setMessage({
+              tone: 'error',
+              text: t("Couldn't confirm reminders with the server. Turn them on again."),
+            })
+          }
+        }
+      }
+      if (!active) return
+      setConfig(c)
+      setState(next)
+    })().catch(() => active && setState('unsupported'))
+    return () => {
+      active = false
+    }
+  }, [attempt])
+
+  async function run(action: () => Promise<PushState | void>, success?: string) {
+    setBusy(true)
+    setMessage(null)
+    try {
+      const next = await action()
+      if (next) setState(next)
+      if (success) setMessage({ tone: 'success', text: success })
+    } catch (err) {
+      setMessage({
+        tone: 'error',
+        text: err instanceof Error && err.message ? err.message : t('Something went wrong. Try again.'),
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const note = state && state !== 'load-error' ? PUSH_NOTES[state] : undefined
+  return (
+    <Card>
+      <CardHeader title={t('Notifications')} />
+      <CardBody className="space-y-3">
+        <p className="text-sm text-[var(--color-muted)]">
+          {t('Get a notification on this device 3 days before and on the day each debt payment is due, and if it is late.')}
+        </p>
+        {message && <Notice tone={message.tone}>{message.text}</Notice>}
+        {state === null && <p className="text-sm text-[var(--color-muted)]">{t('Loading…')}</p>}
+        {note && <p className="text-sm text-[var(--color-ink)]">{note}</p>}
+        {state === 'load-error' && (
+          <div className="flex items-center justify-between gap-3">
+            <p role="alert" className="text-sm text-[var(--color-loss)]">
+              {t("Couldn't load notification settings.")}
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setState(null)
+                setAttempt((n) => n + 1)
+              }}
+            >
+              {t('Retry')}
+            </Button>
+          </div>
+        )}
+        {state === 'off' && config && (
+          <Button className="w-full" disabled={busy} onClick={() => run(() => enablePush(config))}>
+            <Bell size={16} aria-hidden />
+            {t('Turn on payment reminders')}
+          </Button>
+        )}
+        {state === 'on' && (
+          <>
+            <p role="status" className="text-sm font-medium text-[var(--color-gain)]">
+              {t('Payment reminders are on for this device.')}
+            </p>
+            <div className="flex gap-2">
+              <Button
+                variant="secondary"
+                className="flex-1"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    if ((await sendTestPush()) === 0) {
+                      throw new Error(t('No device received it. Turn reminders off and on again.'))
+                    }
+                  }, t('Test notification sent.'))
+                }
+              >
+                <Send size={16} aria-hidden />
+                {t('Send a test')}
+              </Button>
+              <Button variant="secondary" className="flex-1" disabled={busy} onClick={() => run(disablePush)}>
+                <BellOff size={16} aria-hidden />
+                {t('Turn off')}
+              </Button>
+            </div>
+          </>
+        )}
+      </CardBody>
+    </Card>
+  )
+}
+
 export function Settings() {
   const navigate = useNavigate()
   const customize = useNavCustomizer()
@@ -286,6 +432,7 @@ export function Settings() {
       <PageHeader title={t('Settings')} />
       <ProfileCard />
       <AppearanceCard />
+      <NotificationsCard />
 
       <Card>
         <CardHeader title={t('Preferences')} />
