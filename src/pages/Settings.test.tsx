@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Settings } from './Settings'
 import * as auth from '@/lib/auth'
+import * as push from '@/lib/push'
 import { reloadPage } from '@/lib/i18n'
 
 vi.mock('@/lib/i18n', async (importOriginal) => ({
@@ -16,6 +17,14 @@ vi.mock('@/lib/auth', () => ({
   updateProfile: vi.fn(),
   changePassword: vi.fn(),
   logout: vi.fn(),
+}))
+
+vi.mock('@/lib/push', () => ({
+  getPushConfig: vi.fn(async () => ({ enabled: true, publicKey: 'key' })),
+  pushState: vi.fn(async () => 'unsupported'),
+  enablePush: vi.fn(),
+  disablePush: vi.fn(),
+  sendTestPush: vi.fn(),
 }))
 
 const user = {
@@ -136,5 +145,46 @@ describe('Settings page', () => {
 
     await u.click(screen.getByRole('button', { name: /log out/i }))
     await waitFor(() => expect(auth.logout).toHaveBeenCalled())
+  })
+
+  describe('notifications', () => {
+    it('turns payment reminders on, sends a test and turns them off', async () => {
+      vi.mocked(auth.me).mockResolvedValue(user)
+      vi.mocked(push.pushState).mockResolvedValue('off')
+      vi.mocked(push.enablePush).mockResolvedValue('on')
+      vi.mocked(push.sendTestPush).mockResolvedValue(1)
+      vi.mocked(push.disablePush).mockResolvedValue('off')
+      const u = userEvent.setup()
+      renderPage()
+
+      await u.click(await screen.findByRole('button', { name: /turn on payment reminders/i }))
+      expect(push.enablePush).toHaveBeenCalledWith({ enabled: true, publicKey: 'key' })
+      expect(await screen.findByText(/reminders are on for this device/i)).toBeInTheDocument()
+
+      await u.click(screen.getByRole('button', { name: /send a test/i }))
+      expect(await screen.findByText('Test notification sent.')).toBeInTheDocument()
+
+      await u.click(screen.getByRole('button', { name: /turn off/i }))
+      expect(await screen.findByRole('button', { name: /turn on payment reminders/i })).toBeInTheDocument()
+    })
+
+    it('tells iPhone users to add the app to the Home Screen first', async () => {
+      vi.mocked(auth.me).mockResolvedValue(user)
+      vi.mocked(push.pushState).mockResolvedValue('needs-install')
+      renderPage()
+      expect(await screen.findByText(/add BigWealth to your Home Screen/i)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /turn on payment reminders/i })).not.toBeInTheDocument()
+    })
+
+    it('shows the server error when turning on fails', async () => {
+      vi.mocked(auth.me).mockResolvedValue(user)
+      vi.mocked(push.pushState).mockResolvedValue('off')
+      const { ApiError } = await import('@/lib/api')
+      vi.mocked(push.enablePush).mockRejectedValue(new ApiError(503, 'Push notifications are not set up on the server'))
+      const u = userEvent.setup()
+      renderPage()
+      await u.click(await screen.findByRole('button', { name: /turn on payment reminders/i }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(/not set up on the server/)
+    })
   })
 })

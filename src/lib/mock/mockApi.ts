@@ -298,6 +298,15 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
     notFound('Endpoint')
   }
 
+  // Push (payment reminders) ----------------------------------------------
+  // Mock mode has no service worker, so the Settings card shows "unsupported";
+  // these keep the calls from failing.
+  if (resource === 'push') {
+    if (method === 'GET') return { enabled: true, publicKey: 'mock-public-key' } as T
+    if (param === 'test') return { delivered: 1 } as T
+    return undefined as T
+  }
+
   // Accounts ----------------------------------------------------------------
   if (resource === 'accounts') {
     if (method === 'GET') return { items: accounts.map(withCurrentBalance) } as T

@@ -301,6 +301,23 @@ export const th: Record<string, string> = {
   'Day {n}': 'วันที่ {n}',
   'Day {n} · next {date}': 'วันที่ {n} · ครั้งถัดไป {date}',
 
+  // Notifications (Settings)
+  Notifications: 'การแจ้งเตือน',
+  "This browser can't show notifications.": 'เบราว์เซอร์นี้แสดงการแจ้งเตือนไม่ได้',
+  'On iPhone, add BigWealth to your Home Screen first (Share → Add to Home Screen), then open it from there to turn on reminders.':
+    'บน iPhone ต้องเพิ่ม BigWealth ไปยังหน้าจอโฮมก่อน (แชร์ → เพิ่มไปยังหน้าจอโฮม) แล้วเปิดแอปจากหน้าจอโฮมเพื่อเปิดการแจ้งเตือน',
+  "Notifications aren't set up on the server yet.": 'เซิร์ฟเวอร์ยังไม่ได้ตั้งค่าการแจ้งเตือน',
+  'Notifications are blocked for this app. Allow them in your browser or phone settings.':
+    'การแจ้งเตือนของแอปนี้ถูกปิดอยู่ เปิดได้ในการตั้งค่าของเบราว์เซอร์หรือโทรศัพท์',
+  'Get a notification on this device 3 days before and on the day each debt payment is due, and if it is late.':
+    'รับการแจ้งเตือนบนเครื่องนี้ก่อนครบกำหนดชำระหนี้ 3 วัน ในวันครบกำหนด และเมื่อเลยกำหนด',
+  'Turn on payment reminders': 'เปิดการแจ้งเตือนวันชำระ',
+  'Payment reminders are on for this device.': 'เปิดการแจ้งเตือนวันชำระบนเครื่องนี้แล้ว',
+  'Send a test': 'ส่งทดสอบ',
+  'Turn off': 'ปิด',
+  'Test notification sent.': 'ส่งการแจ้งเตือนทดสอบแล้ว',
+  'Something went wrong. Try again.': 'เกิดข้อผิดพลาด ลองใหม่อีกครั้ง',
+
   // Goals
   'Goal reached': 'ถึงเป้าหมายแล้ว',
   '1 month left': 'เหลือ 1 เดือน',
