@@ -145,8 +145,10 @@ export function YearCompare({ tabs }: { tabs: ReactNode }) {
   const error = failed && failed.key === key ? failed.message : null
 
   useEffect(() => {
-    let active = true
     const [a, b] = key.split('|').map((part) => ({ from: part.slice(0, 10), to: part.slice(11) }))
+    // The same year twice: nothing to compare, so nothing to load.
+    if (a.from === b.from) return
+    let active = true
     Promise.all([getReport(a), getReport(b)])
       .then(([current, previous]) => active && setLoaded({ key, current, previous }))
       .catch(
@@ -182,6 +184,18 @@ export function YearCompare({ tabs }: { tabs: ReactNode }) {
   })
   const rows = data ? compareCategories(pick(data.current), pick(data.previous)) : []
 
+  /**
+   * Pick the two years. The period switch shows only when one of them is this
+   * year; leaving it hidden clears it, so it can't come back set unseen.
+   */
+  function changeYears(y: number, v: number) {
+    update({
+      y: String(y),
+      vs: String(v),
+      ...(y !== thisYear && v !== thisYear ? { basis: null } : {}),
+    })
+  }
+
   const years = Array.from({ length: YEAR_CHOICES }, (_, i) => thisYear - i)
   // Jan 1 to today, in the app's date format, whichever basis is picked.
   const sameLabel = `${formatDate(`${thisYear}-01-01`)} – ${formatDate(today)}`
@@ -205,7 +219,7 @@ export function YearCompare({ tabs }: { tabs: ReactNode }) {
                 id="yoy-year"
                 className={selectClass}
                 value={year}
-                onChange={(e) => update({ y: e.target.value })}
+                onChange={(e) => changeYears(+e.target.value, vs)}
               >
                 {years.map((y) => (
                   <option key={y} value={y}>
@@ -216,7 +230,7 @@ export function YearCompare({ tabs }: { tabs: ReactNode }) {
             </div>
             <button
               type="button"
-              onClick={() => update({ y: String(vs), vs: String(year) })}
+              onClick={() => changeYears(vs, year)}
               aria-label={t('Swap years')}
               title={t('Swap years')}
               className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-[var(--color-line)] text-[var(--color-muted)] hover:text-[var(--color-ink)]"
@@ -231,7 +245,7 @@ export function YearCompare({ tabs }: { tabs: ReactNode }) {
                 id="yoy-vs"
                 className={selectClass}
                 value={vs}
-                onChange={(e) => update({ vs: e.target.value })}
+                onChange={(e) => changeYears(year, +e.target.value)}
               >
                 {years.map((y) => (
                   <option key={y} value={y}>
@@ -274,7 +288,7 @@ export function YearCompare({ tabs }: { tabs: ReactNode }) {
         </Card>
       )}
 
-      {!error && !data && (
+      {!error && !data && year !== vs && (
         <Card>
           <CardBody>
             <p className="text-sm text-[var(--color-muted)]">{t('Loading…')}</p>
@@ -282,7 +296,7 @@ export function YearCompare({ tabs }: { tabs: ReactNode }) {
         </Card>
       )}
 
-      {data && year === vs && (
+      {year === vs && (
         <Card>
           <CardBody>
             <p className="text-sm text-[var(--color-muted)]">{t('Pick two different years to compare.')}</p>
@@ -300,7 +314,9 @@ export function YearCompare({ tabs }: { tabs: ReactNode }) {
             year={year}
             vs={vs}
             type={type}
-            fullBasis={basis === 'full' || !canCut}
+            today={today}
+            sameLabel={sameLabel}
+            onSameBasis={() => update({ basis: null })}
           />
           <MonthlyCard current={data.current} previous={data.previous} year={year} vs={vs} type={type} />
           {rows.length > 0 && (
@@ -528,7 +544,9 @@ function InsightsCard({
   year,
   vs,
   type,
-  fullBasis,
+  today,
+  sameLabel,
+  onSameBasis,
 }: {
   current: Report
   previous: Report
@@ -536,8 +554,11 @@ function InsightsCard({
   year: number
   vs: number
   type: FlowType
-  /** Whether whole years are compared (a projection then sets this year against all of the other). */
-  fullBasis: boolean
+  today: string
+  /** "1 Jan – 6 Dec", for the like-for-like switch. */
+  sameLabel: string
+  /** Switch to comparing both years up to today's date. */
+  onSameBasis: () => void
 }) {
   const upIsGood = type === 'income'
   const totalA = type === 'expense' ? current.totalExpense : current.totalIncome
@@ -545,14 +566,32 @@ function InsightsCard({
   const diff = totalA - totalB
   const pct = percentChange(totalA, totalB)
   const drivers = changeDrivers(rows)
-  const projection = projectYear(totalA, current)
+  const projection = projectYear(totalA, current, today)
+  // One year still running against a whole one: changes would mostly be the
+  // months not yet lived, so say what each comes to instead.
+  const runningA = current.to < `${year}-12-31`
+  const runningB = previous.to < `${vs}-12-31`
+  const uneven = runningA !== runningB
   const a = yearLabel(year)
   const b = yearLabel(vs)
 
   if (totalA === 0 && totalB === 0) return null
 
+  const running = runningA
+    ? { year: yearLabel(year), total: totalA, whole: yearLabel(vs), wholeTotal: totalB }
+    : { year: yearLabel(vs), total: totalB, whole: yearLabel(year), wholeTotal: totalA }
+  const unevenLine =
+    uneven && running.wholeTotal > 0
+      ? t('{year} so far: {amount}, {pct} of all of {whole} ({total}).', {
+          year: running.year,
+          amount: formatTHB(running.total),
+          pct: `${Math.round((running.total / running.wholeTotal) * 100)}%`,
+          whole: running.whole,
+          total: formatTHB(running.wholeTotal),
+        })
+      : null
   const headline =
-    totalB === 0
+    totalB === 0 || uneven
       ? null
       : type === 'expense'
         ? diff >= 0
@@ -592,11 +631,28 @@ function InsightsCard({
             {headline}
           </p>
         )}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <DriverList title={t('Rose the most')} rows={drivers.up} upIsGood={upIsGood} />
-          <DriverList title={t('Fell the most')} rows={drivers.down} upIsGood={upIsGood} />
-        </div>
-        {drivers.added.length > 0 && (
+        {uneven && (
+          <div className="space-y-2">
+            {unevenLine && <p className="text-sm font-semibold text-[var(--color-ink)]">{unevenLine}</p>}
+            <p className="text-xs text-[var(--color-muted)]">
+              {t('Part of a year is set against a whole one, so the changes below are mostly the months still to come.')}{' '}
+              <button
+                type="button"
+                onClick={onSameBasis}
+                className="font-medium text-brand-600 hover:text-brand-700"
+              >
+                {t('Compare {range} instead', { range: sameLabel })}
+              </button>
+            </p>
+          </div>
+        )}
+        {!uneven && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <DriverList title={t('Rose the most')} rows={drivers.up} upIsGood={upIsGood} />
+            <DriverList title={t('Fell the most')} rows={drivers.down} upIsGood={upIsGood} />
+          </div>
+        )}
+        {!uneven && drivers.added.length > 0 && (
           <p className="text-xs text-[var(--color-muted)]">
             <span className="font-semibold text-[var(--color-ink)]">{t('New in {year}:', { year: a })}</span>{' '}
             {drivers.added
@@ -605,7 +661,7 @@ function InsightsCard({
               .join(', ')}
           </p>
         )}
-        {drivers.dropped.length > 0 && (
+        {!uneven && drivers.dropped.length > 0 && (
           <p className="text-xs text-[var(--color-muted)]">
             <span className="font-semibold text-[var(--color-ink)]">{t('Not in {year}:', { year: a })}</span>{' '}
             {drivers.dropped
@@ -625,7 +681,7 @@ function InsightsCard({
                   amount: formatTHB(projection),
                   year: a,
                 })}{' '}
-            {fullBasis && totalB > 0 && previous.to >= `${vs}-12-31` && (
+            {totalB > 0 && !runningB && (
               <span className="text-[var(--color-muted)]">
                 {t('{year} came to {amount}.', { year: b, amount: formatTHB(totalB) })}
               </span>

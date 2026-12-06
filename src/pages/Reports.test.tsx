@@ -595,9 +595,12 @@ describe('Reports page, year vs year', () => {
   }
 
   function renderYears(search = '?view=years') {
-    vi.mocked(api.getReport).mockImplementation(async (p) =>
-      typeof p !== 'string' && p.from.startsWith('2025') ? lastYear : thisYear,
-    )
+    // Each year's figures, over the dates asked for (capped at today, as the server does).
+    vi.mocked(api.getReport).mockImplementation(async (p) => {
+      if (typeof p === 'string') return thisYear
+      const to = p.to > '2026-07-20' ? '2026-07-20' : p.to
+      return { ...(p.from.startsWith('2025') ? lastYear : thisYear), from: p.from, to }
+    })
     return render(
       <MemoryRouter initialEntries={[`/reports${search}`]}>
         <Reports />
@@ -648,6 +651,36 @@ describe('Reports page, year vs year', () => {
     expect(screen.getByLabelText('Compared with')).toHaveValue('2026')
   })
 
+  it('sets this year so far against all of last year without calling it a fall', async () => {
+    renderYears('?view=years&basis=full')
+    expect(await screen.findByText(/part of a year is set against a whole one/i)).toBeInTheDocument()
+    expect(screen.getByText(/2026 so far: ฿100,000, 125% of all of 2025/i)).toBeInTheDocument()
+    expect(screen.queryByText('Rose the most')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^compare .* instead$/i }))
+    expect(await screen.findByText(/you spent ฿20,000 more/i)).toBeInTheDocument()
+  })
+
+  it('projects only this year, not a past year cut at today', async () => {
+    renderYears('?view=years&y=2025&vs=2026')
+    await screen.findByText('What changed')
+    expect(screen.queryByText(/at this pace/i)).not.toBeInTheDocument()
+  })
+
+  it('loads nothing for the same year twice', async () => {
+    renderYears('?view=years&y=2025&vs=2025')
+    expect(screen.getByText('Pick two different years to compare.')).toBeInTheDocument()
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
+    expect(api.getReport).not.toHaveBeenCalled()
+  })
+
+  it('clears the hidden period choice when neither year is this year', async () => {
+    renderYears('?view=years&basis=full')
+    await screen.findByText('What changed')
+    await userEvent.selectOptions(screen.getByLabelText('Year'), '2024')
+    await userEvent.selectOptions(screen.getByLabelText('Year'), '2026')
+    expect(await screen.findByRole('button', { name: /^1 Jan/, pressed: true })).toBeInTheDocument()
+  })
+
   it('opens from the overview tab', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
     renderReports()
@@ -655,7 +688,7 @@ describe('Reports page, year vs year', () => {
     vi.mocked(api.getReport).mockImplementation(async (p) =>
       typeof p !== 'string' && p.from.startsWith('2025') ? lastYear : thisYear,
     )
-    fireEvent.click(screen.getByRole('tab', { name: 'Year vs year' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Year vs year' }))
     expect(await screen.findByText('What changed')).toBeInTheDocument()
   })
 })

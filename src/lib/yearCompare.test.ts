@@ -116,12 +116,21 @@ describe('compareCategories', () => {
 
 describe('projectYear', () => {
   it('extends the pace so far to the whole year', () => {
-    // 1 Jan – 30 Jun 2026 is 181 days.
-    expect(projectYear(181_000, { from: '2026-01-01', to: '2026-06-30' })).toBeCloseTo(365_000)
+    // 1 Jan – 30 Jun 2026 is 181 days; 184 remain.
+    const range = { from: '2026-01-01', to: '2026-06-30', dataFrom: '2026-01-01' }
+    expect(projectYear(181_000, range, '2026-06-30')).toBeCloseTo(365_000)
   })
 
-  it('says nothing for a whole year or a few days', () => {
-    expect(projectYear(1000, { from: '2025-01-01', to: '2025-12-31' })).toBeNull()
-    expect(projectYear(1000, { from: '2026-01-01', to: '2026-01-10' })).toBeNull()
+  it('paces from when records begin', () => {
+    // Records from 1 Jul: 1 Jul – 29 Sep is 91 days; 93 remain.
+    const range = { from: '2026-01-01', to: '2026-09-29', dataFrom: '2026-07-01' }
+    expect(projectYear(91_000, range, '2026-09-29')).toBeCloseTo(91_000 + 93_000)
+  })
+
+  it('says nothing for a past year, a whole year or a few days', () => {
+    // 2024 cut at today's date is over: nothing left to project.
+    expect(projectYear(1000, { from: '2024-01-01', to: '2024-12-06', dataFrom: null }, '2026-12-06')).toBeNull()
+    expect(projectYear(1000, { from: '2025-01-01', to: '2025-12-31', dataFrom: null }, '2026-12-06')).toBeNull()
+    expect(projectYear(1000, { from: '2026-01-01', to: '2026-01-10', dataFrom: null }, '2026-01-10')).toBeNull()
   })
 })

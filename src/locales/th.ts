@@ -755,4 +755,7 @@ export const th: Record<string, string> = {
   'View {year} transactions': 'ดูรายการปี {year}',
   'Change (THB)': 'เปลี่ยนแปลง (บาท)',
   'Change (%)': 'เปลี่ยนแปลง (%)',
+  '{year} so far: {amount}, {pct} of all of {whole} ({total}).': 'ปี {year} ถึงตอนนี้: {amount} คิดเป็น {pct} ของทั้งปี {whole} ({total})',
+  'Part of a year is set against a whole one, so the changes below are mostly the months still to come.': 'กำลังเทียบปีที่ยังไม่จบกับปีที่ครบทั้งปี ส่วนต่างด้านล่างจึงมาจากเดือนที่ยังมาไม่ถึงเป็นส่วนใหญ่',
+  'Compare {range} instead': 'เทียบช่วง {range} แทน',
 }

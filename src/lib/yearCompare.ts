@@ -164,15 +164,24 @@ export function changeDrivers(rows: CategoryDelta[], count = 3) {
 }
 
 /**
- * The whole year at the pace so far, or null when the range already covers the
- * year or is too short to say. Linear in days, from Jan 1.
+ * The whole year at the pace so far, or null unless the range is this year up
+ * to today (a finished year, or one cut at today's date in the past, has
+ * nothing left to project) or the records are too new to say. The pace runs
+ * from when records begin, so a year whose records start late isn't diluted
+ * by the empty months before them.
  */
-export function projectYear(total: number, range: DateRange): number | null {
+export function projectYear(
+  total: number,
+  range: DateRange & { dataFrom: string | null },
+  today: string,
+): number | null {
   const year = +range.from.slice(0, 4)
-  if (range.to >= `${year}-12-31`) return null
-  const days = daysInPeriod(range.from, range.to)
-  if (days < MIN_PROJECTION_DAYS) return null
-  return (total / days) * (isLeap(year) ? 366 : 365)
+  if (range.to !== today || +today.slice(0, 4) !== year || today === `${year}-12-31`) return null
+  const start = range.dataFrom && range.dataFrom > range.from ? range.dataFrom : range.from
+  const elapsed = daysInPeriod(start, range.to)
+  if (elapsed < MIN_PROJECTION_DAYS) return null
+  const remaining = daysInPeriod(range.to, `${year}-12-31`) - 1
+  return total + (total / elapsed) * remaining
 }
 
 /** Quote a CSV field when it contains a comma, quote or line break. */

@@ -297,13 +297,12 @@ function ViewTabs({ view }: { view: 'overview' | 'years' }) {
     { value: 'years', label: t('Year vs year') },
   ] as const
   return (
-    <div className="flex gap-1 rounded-xl bg-[var(--color-canvas)] p-1" role="tablist" aria-label={t('Report view')}>
+    <div className="flex gap-1 rounded-xl bg-[var(--color-canvas)] p-1" role="group" aria-label={t('Report view')}>
       {tabs.map((tab) => (
         <button
           key={tab.value}
           type="button"
-          role="tab"
-          aria-selected={view === tab.value}
+          aria-pressed={view === tab.value}
           // Each view keeps its own settings; switching starts the other afresh.
           onClick={() => view !== tab.value && setParams(tab.value === 'years' ? { view: 'years' } : {}, { replace: true })}
           className={
