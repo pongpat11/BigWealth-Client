@@ -28,6 +28,9 @@ let categories: Category[] = [
   { id: 'bills', name: 'Bills & Utilities', kind: 'expense', parentId: null, icon: 'ReceiptText', color: '#ef4444', isDefault: true },
   { id: 'home', name: 'Home / Rent', kind: 'expense', parentId: null, icon: 'Home', color: '#8b5cf6', isDefault: true },
   { id: 'side-hustle', name: 'Side Hustle', kind: 'income', parentId: null, icon: null, color: null, isDefault: false },
+  { id: 'health', name: 'Health', kind: 'expense', parentId: null, icon: 'HeartPulse', color: '#14b8a6', isDefault: true },
+  { id: 'health-gym', name: 'Gym', kind: 'expense', parentId: 'health', icon: null, color: null, isDefault: true },
+  { id: 'travel', name: 'Travel', kind: 'expense', parentId: null, icon: 'Plane', color: '#0284c7', isDefault: false },
 ]
 
 let labels: Label[] = [
@@ -115,6 +118,7 @@ interface TxSeed {
   note: string
   date: string
   labelIds?: string[]
+  recurringRuleId?: string
 }
 const txSeeds: TxSeed[] = [
   { id: 't1', type: 'expense', amount: 185, categoryId: 'food', accountId: 'cash', note: 'Lunch — som tam', date: daysAgo(0) },
@@ -126,7 +130,51 @@ const txSeeds: TxSeed[] = [
   { id: 't7', type: 'expense', amount: 15_000, categoryId: 'home', accountId: 'kbank', note: 'Condo rent', date: daysAgo(6), labelIds: ['recurring'] },
   { id: 't8', type: 'transfer', amount: 2_000, categoryId: null, accountId: 'kbank', toAccountId: 'cash', note: 'ATM withdrawal', date: daysAgo(4) },
 ]
-let transactions: Transaction[] = txSeeds.map((s) => ({
+
+/**
+ * About two years of everyday history (from Jan 1 last year to a week ago), so
+ * month and year comparisons have something to show. Deterministic; fixed
+ * bills carry a rule id so they stay out of quick-add's frequent entries, and
+ * variable amounts carry satang so they rarely repeat exactly.
+ */
+function historySeeds(): TxSeed[] {
+  let seed = 42
+  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+  const between = (lo: number, hi: number) => Math.round((lo + rand() * (hi - lo)) * 100) / 100
+  const today = new Date()
+  const thisYear = today.getFullYear()
+  const cutoff = Date.now() - 8 * 86_400_000
+  const out: TxSeed[] = []
+  const add = (y: number, m: number, d: number, s: Omit<TxSeed, 'id' | 'date'>) => {
+    const date = new Date(y, m, d, 12)
+    if (date.getTime() > cutoff) return
+    out.push({ ...s, id: `h${out.length}`, date: date.toISOString() })
+  }
+  for (let y = thisYear - 1; y <= thisYear; y++) {
+    const current = y === thisYear
+    for (let m = 0; m < 12; m++) {
+      add(y, m, 25, { type: 'income', amount: current ? 65_000 : 58_000, categoryId: 'salary', accountId: 'kbank', note: 'Monthly salary', recurringRuleId: 'history' })
+      add(y, m, 1, { type: 'expense', amount: current ? 15_000 : 14_000, categoryId: 'home', accountId: 'kbank', note: 'Condo rent', recurringRuleId: 'history' })
+      add(y, m, 10, { type: 'expense', amount: between(2_400, m >= 2 && m <= 5 ? 4_600 : 3_200), categoryId: 'bills', accountId: 'kbank', note: 'Electricity' })
+      if (!current) add(y, m, 3, { type: 'expense', amount: 1_500, categoryId: 'health-gym', accountId: 'scb', note: 'Gym membership', recurringRuleId: 'history' })
+      for (let i = 0; i < 8; i++) {
+        add(y, m, 1 + Math.floor(rand() * 28), { type: 'expense', amount: between(120, current ? 950 : 750), categoryId: 'food', accountId: 'cash', note: ['Lunch', 'Groceries', 'Coffee', 'Street food'][i % 4] })
+      }
+      for (let i = 0; i < (current ? 4 : 2); i++) {
+        add(y, m, 1 + Math.floor(rand() * 28), { type: 'expense', amount: between(600, 2_200), categoryId: 'food-restaurants', accountId: 'scb', note: 'Dinner out' })
+      }
+      for (let i = 0; i < 6; i++) {
+        add(y, m, 1 + Math.floor(rand() * 28), { type: 'expense', amount: between(45, current ? 280 : 380), categoryId: 'transport', accountId: 'cash', note: ['BTS', 'Grab', 'Fuel'][i % 3] })
+      }
+      if (m === 4 || m === 10) add(y, m, 15, { type: 'income', amount: between(1_800, 4_200), categoryId: 'dividend', accountId: 'settrade', note: 'Dividend' })
+      if (current && (m === 3 || m === 9)) add(y, m, 12, { type: 'expense', amount: between(18_000, 26_000), categoryId: 'travel', accountId: 'scb', note: 'Trip' })
+      if (current && m % 3 === 1) add(y, m, 20, { type: 'income', amount: between(3_000, 8_000), categoryId: 'side-hustle', accountId: 'scb', note: 'Freelance' })
+    }
+  }
+  return out
+}
+
+let transactions: Transaction[] = [...txSeeds, ...historySeeds()].map((s) => ({
   id: s.id,
   type: s.type,
   amount: s.amount,
@@ -141,6 +189,7 @@ let transactions: Transaction[] = txSeeds.map((s) => ({
   toAccount: txAccount(s.toAccountId ?? null),
   note: s.note,
   date: s.date,
+  ...(s.recurringRuleId ? { recurringRuleId: s.recurringRuleId } : {}),
   timezone: 'Asia/Bangkok',
   createdAt: s.date,
   labels: (s.labelIds ?? []).map((lid) => {
