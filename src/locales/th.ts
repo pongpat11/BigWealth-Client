@@ -676,6 +676,8 @@ export const th: Record<string, string> = {
   "Unknown type \"{value}\"": "ไม่รู้จักประเภท \"{value}\"",
   "Unsupported currency \"{value}\"": "ไม่รองรับสกุลเงิน \"{value}\"",
   "Unknown account \"{value}\"": "ไม่พบบัญชี \"{value}\"",
+  "Unknown label \"{value}\"": "ไม่พบป้ายกำกับ \"{value}\"",
+  "Too many labels (max {n})": "ป้ายกำกับมากเกินไป (สูงสุด {n})",
   "A transfer needs a from or a to account": "การโอนต้องมีบัญชีต้นทางหรือปลายทาง",
   "Unknown sub-category \"{value}\"": "ไม่พบหมวดย่อย \"{value}\"",
   "Unknown category \"{value}\"": "ไม่พบหมวดหมู่ \"{value}\"",

@@ -6,6 +6,7 @@ import { getAccessToken } from './auth'
 import { t } from './i18n'
 import type { Account } from './accounts'
 import type { Category } from './categories'
+import type { Label } from './labels'
 import type { Currency, TransactionInput, TransactionKind } from './transactions'
 
 /** Rows the server takes in one import (all or nothing). */
@@ -106,6 +107,7 @@ export type ImportField =
   | 'account'
   | 'toAccount'
   | 'note'
+  | 'labels'
 
 export const IMPORT_FIELDS: ImportField[] = [
   'date',
@@ -117,6 +119,7 @@ export const IMPORT_FIELDS: ImportField[] = [
   'account',
   'toAccount',
   'note',
+  'labels',
 ]
 
 /** Column index per field; -1 = not in the file. */
@@ -133,6 +136,7 @@ const HEADER_ALIASES: Record<ImportField, string[]> = {
   account: ['account', 'from account', 'from', 'บัญชี', 'จากบัญชี'],
   toAccount: ['to account', 'to', 'ไปบัญชี', 'เข้าบัญชี', 'ไปยังบัญชี'],
   note: ['note', 'notes', 'memo', 'description', 'details', 'บันทึก', 'หมายเหตุ', 'รายละเอียด'],
+  labels: ['labels', 'label', 'tags', 'tag', 'ป้าย', 'ป้ายกำกับ'],
 }
 
 /** Guess the column for each field from the header row. */
@@ -288,6 +292,23 @@ export type DataRow = CsvRow | string[]
 
 const key = (s: string) => s.trim().toLowerCase()
 
+/** Most labels the server takes on one transaction. */
+export const MAX_LABELS = 20
+
+/** "LINE MAN, Work" → ['LINE MAN', 'Work'] (also split on ; or |). */
+export function splitLabels(raw: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const part of raw.split(/[,;|]/)) {
+    const name = part.trim()
+    if (name && !seen.has(key(name))) {
+      seen.add(key(name))
+      out.push(name)
+    }
+  }
+  return out
+}
+
 /**
  * Turn data rows into transactions. Without a type column, the amount's sign
  * decides: negative = expense, positive = income. A row the server would
@@ -300,7 +321,9 @@ export function prepareRows(
   categories: Category[],
   accounts: Account[],
   defaults: ImportDefaults,
+  labels: Label[] = [],
 ): PreparedRow[] {
+  const labelByName = new Map(labels.map((l) => [key(l.name), l]))
   const accountByName = new Map(accounts.map((a) => [key(a.name), a]))
   const topLevel = categories.filter((c) => !c.parentId)
   const findCategory = (name: string, kind: 'income' | 'expense') =>
@@ -349,6 +372,20 @@ export function prepareRows(
     const input: TransactionInput = { type, amount, currency, date, timezone: defaults.timezone }
     const note = cell(cells, 'note')
     if (note) input.note = note.slice(0, 280)
+
+    // Labels go on any type; every name must already exist (matched like
+    // categories: case-insensitive).
+    const labelNames = splitLabels(cell(cells, 'labels'))
+    if (labelNames.length > MAX_LABELS) {
+      return fail(t('Too many labels (max {n})', { n: String(MAX_LABELS) }))
+    }
+    const labelIds: string[] = []
+    for (const name of labelNames) {
+      const label = labelByName.get(key(name))
+      if (!label) return fail(t('Unknown label "{value}"', { value: name }))
+      labelIds.push(label.id)
+    }
+    if (labelIds.length) input.labelIds = labelIds
 
     if (type === 'transfer') {
       const toName = cell(cells, 'toAccount')
@@ -404,13 +441,9 @@ export interface ImportRowError {
 
 /** Send prepared inputs (≤ MAX_IMPORT_ROWS). All or nothing on the server. */
 export async function importTransactions(items: TransactionInput[]): Promise<number> {
-  const body = {
-    // Imports carry no labels (JSON drops the undefined key).
-    items: items.map((it) => ({ ...it, labelIds: undefined })),
-  }
   const res = await apiFetch<{ imported: number }>('/transactions/import', {
     method: 'POST',
-    body,
+    body: { items },
     token: getAccessToken() ?? undefined,
   })
   return res.imported
@@ -418,8 +451,8 @@ export async function importTransactions(items: TransactionInput[]): Promise<num
 
 /** A template users can fill in, with the headers guessColumns() knows. */
 export const CSV_TEMPLATE = [
-  'date,type,amount,currency,category,sub-category,account,to account,note',
-  '2026-07-05 12:30,expense,80,THB,Food,,Cash,,Lunch',
-  '2026-07-25,income,30000,THB,Salary,,KBank,,',
-  '2026-07-26,transfer,5000,THB,,,KBank,Cash,ATM',
+  'date,type,amount,currency,category,sub-category,account,to account,note,labels',
+  '2026-07-05 12:30,expense,80,THB,Food,,Cash,,Lunch,',
+  '2026-07-25,income,30000,THB,Salary,,KBank,,,',
+  '2026-07-26,transfer,5000,THB,,,KBank,Cash,ATM,',
 ].join('\n')
