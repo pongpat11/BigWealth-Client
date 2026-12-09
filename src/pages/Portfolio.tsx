@@ -10,6 +10,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import { DividendForm } from '@/components/portfolio/DividendForm'
 import { DividendTable } from '@/components/portfolio/DividendTable'
 import { HoldingForm } from '@/components/portfolio/HoldingForm'
+import { ConfirmDividendForm, PendingDividends } from '@/components/portfolio/PendingDividends'
 import { FxNote, Message } from '@/components/portfolio/shared'
 import {
   accountLabel,
@@ -30,15 +31,18 @@ import {
   ASSET_CLASS_META,
   deleteDividend,
   deleteHolding,
+  dismissDividend,
   getPortfolio,
   GOLD_UNITS,
   GOLD_UNIT_META,
   goldUnitOf,
   holdingQuantityText,
   listDividends,
+  listPendingDividends,
   NO_ACCOUNT,
   roundPercents,
   sortHoldings,
+  syncDividends,
   totalValueTHB,
   type HoldingSort,
   type Dividend,
@@ -292,10 +296,19 @@ function DividendsTab({
   accounts,
   accountsFailed,
   holdings,
+  pending,
+  onPendingChanged,
+  onSkip,
 }: {
   accountId?: string
   reloadKey: number
   onChanged: () => void
+  /** Detected dividends waiting for the user (skipped ones already left out). */
+  pending: Dividend[]
+  /** Reload the pending list from the server. */
+  onPendingChanged: () => void
+  /** Hide a pending dividend while its skip can still be undone (false: show it again). */
+  onSkip: (id: string, skipped: boolean) => void
   /** For the edit form. */
   accounts: Account[] | null
   accountsFailed: boolean
@@ -306,6 +319,7 @@ function DividendsTab({
   const [data, setData] = useState<DividendList | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<Dividend | null>(null)
+  const [confirming, setConfirming] = useState<Dividend | null>(null)
 
   useEffect(() => {
     let active = true
@@ -340,9 +354,22 @@ function DividendsTab({
     })
   }
 
+  function handleDismiss(dividend: Dividend) {
+    // Hidden by id rather than removed, so a reload during the undo window
+    // (after confirming another, say) can't bring it back or duplicate it.
+    undoable.remove({
+      message: t('Skipped {name} dividend', { name: dividend.symbol }),
+      hide: () => onSkip(dividend.id, true),
+      restore: () => onSkip(dividend.id, false),
+      commit: () => dismissDividend(dividend.id).then(() => undefined),
+      onCommitted: onPendingChanged,
+    })
+  }
+
   return (
     <>
       {undoable.toast}
+      <PendingDividends items={pending} onConfirm={setConfirming} onDismiss={handleDismiss} />
       <div className="flex gap-2" role="group" aria-label={t('Dividend period')}>
         {[
           { all: false, label: String(thisYear) },
@@ -415,6 +442,22 @@ function DividendsTab({
             <DividendTable items={data.items} onEdit={setEditing} onDelete={handleDelete} />
           )}
         </>
+      )}
+
+      {confirming && (
+        <Sheet label={t('Confirm dividend')} onClose={() => setConfirming(null)}>
+          <ConfirmDividendForm
+            key={confirming.id}
+            dividend={confirming}
+            accounts={accounts}
+            onDone={() => {
+              setConfirming(null)
+              onPendingChanged()
+              onChanged()
+            }}
+            onClose={() => setConfirming(null)}
+          />
+        </Sheet>
       )}
 
       {editing && (
@@ -506,6 +549,49 @@ export function Portfolio() {
   const [accountsFailed, setAccountsFailed] = useState(false)
   // Whether some holdings have no account yet.
   const [hasUnassigned, setHasUnassigned] = useState(false)
+  // Detected dividends waiting to be confirmed (badge on the Dividends tab).
+  const [pending, setPending] = useState<Dividend[]>([])
+  const [pendingKey, setPendingKey] = useState(0)
+  // Whether the server was asked to look for new dividends (once per visit).
+  const [synced, setSynced] = useState(false)
+
+  // Ask the server to look for new dividends, then show what's waiting. A
+  // server without the feature (or offline) just shows nothing.
+  useEffect(() => {
+    let active = true
+    syncDividends()
+      .catch(() => {})
+      .finally(() => active && setSynced(true))
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!synced) return
+    let active = true
+    listPendingDividends(accountFilter || undefined)
+      // Strictly `pending`: a server without detection ignores ?status= and
+      // answers with confirmed dividends, which carry no status.
+      .then((list) => active && setPending(list.items.filter((d) => d.status === 'pending')))
+      .catch(() => active && setPending([]))
+    return () => {
+      active = false
+    }
+  }, [synced, pendingKey, reloadKey, accountFilter])
+
+  // Pending dividends skipped but still inside their undo window.
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
+  const shownPending = useMemo(() => pending.filter((d) => !skipped.has(d.id)), [pending, skipped])
+
+  function skipPending(id: string, skip: boolean) {
+    setSkipped((prev) => {
+      const next = new Set(prev)
+      if (skip) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
 
   useEffect(() => {
     let active = true
@@ -809,6 +895,14 @@ export function Portfolio() {
             }
           >
             {label}
+            {value === 'dividends' && shownPending.length > 0 && (
+              <span
+                className="tnum ml-1.5 rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                aria-label={t('{n} to confirm', { n: shownPending.length })}
+              >
+                {shownPending.length}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -865,6 +959,9 @@ export function Portfolio() {
             accounts={accounts}
             accountsFailed={accountsFailed}
             holdings={shown?.holdings ?? []}
+            pending={shownPending}
+            onPendingChanged={() => setPendingKey((k) => k + 1)}
+            onSkip={skipPending}
           />
         )}
       </div>

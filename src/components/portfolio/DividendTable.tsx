@@ -31,6 +31,14 @@ function DividendRow({
                 {dividend.currency}
               </span>
             )}
+            {dividend.source === 'auto' && (
+              <span
+                className="ml-1.5 rounded-full bg-brand-600/10 px-1.5 py-0.5 text-[10px] font-medium text-brand-600"
+                title={t('Found automatically and confirmed by you')}
+              >
+                {t('auto')}
+              </span>
+            )}
           </span>
           <span className="text-xs text-[var(--color-muted)]">{formatDate(dividend.payDate)}</span>
         </button>

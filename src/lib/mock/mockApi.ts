@@ -298,6 +298,14 @@ let dividendRows: StoredDividend[] = [
   { id: 'd-voo', accountId: 'ibkr', symbol: 'VOO', payDate: dateIn(-75), currency: 'USD', gross: 20.4, withholdingTax: 3.06 },
   { id: 'd-cpall', accountId: 'settrade', symbol: 'CPALL', payDate: dateIn(-190), currency: 'THB', gross: 4000, withholdingTax: 400 },
 ]
+// Detected dividends waiting for the user (kept apart from the confirmed rows).
+let pendingDividendRows: StoredDividend[] = [
+  {
+    id: 'd-voo-auto', accountId: 'ibkr', symbol: 'VOO', payDate: dateIn(-3), currency: 'USD',
+    gross: 22.8, withholdingTax: 3.42, status: 'pending', source: 'auto', exDate: dateIn(-3),
+    perShare: 1.9, quantity: 12, transactionId: null,
+  },
+]
 const thbFactor = (currency: string) => (currency === 'USD' ? MOCK_USD_THB : 1)
 function valued(h: StoredHolding): Holding {
   const marketValue = h.quantity * h.price
@@ -718,6 +726,63 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
     return undefined as T
   }
   if (resource === 'dividends') {
+    if (method === 'POST' && param === 'sync') return { created: 0 } as T
+    const action = seg[2]
+    if (method === 'POST' && (action === 'confirm' || action === 'dismiss')) {
+      const pending = pendingDividendRows.find((x) => x.id === param)
+      if (!pending) notFound('Dividend')
+      pendingDividendRows = pendingDividendRows.filter((x) => x.id !== param)
+      if (action === 'dismiss') return withNet({ ...pending, status: 'dismissed' }) as T
+      const input = (body ?? {}) as { payDate?: string; gross?: number; withholdingTax?: number; createTransaction?: boolean; amount?: number }
+      const confirmed: StoredDividend = {
+        ...pending,
+        status: 'confirmed',
+        payDate: input.payDate ?? pending.payDate,
+        gross: input.gross ?? pending.gross,
+        withholdingTax: input.withholdingTax ?? pending.withholdingTax,
+        transactionId: null,
+      }
+      if (confirmed.withholdingTax > confirmed.gross) {
+        throw new ApiError(400, 'Withholding tax cannot exceed the gross amount')
+      }
+      if (input.createTransaction !== false) {
+        const account = accounts.find((a) => a.id === confirmed.accountId)
+        const net = confirmed.gross - confirmed.withholdingTax
+        const currency = account?.currency ?? confirmed.currency
+        const amount =
+          currency === confirmed.currency
+            ? net
+            : (input.amount ?? Math.round(net * thbFactor(confirmed.currency) * 100) / 100)
+        const txId = id()
+        transactions = [
+          {
+            id: txId, type: 'income', amount, currency, categoryId: 'dividend', subCategoryId: null,
+            category: txCategory('dividend'), subCategory: null, accountId: account?.id ?? null,
+            account: txAccount(account?.id ?? null), toAccountId: null, toAccount: null,
+            note: `Dividend ${confirmed.symbol}`, date: `${confirmed.payDate}T12:00:00.000Z`,
+            timezone: 'Asia/Bangkok', createdAt: now(), labels: [],
+          } as Transaction,
+          ...transactions,
+        ]
+        confirmed.transactionId = txId
+      }
+      dividendRows = [...dividendRows, confirmed]
+      return withNet(confirmed) as T
+    }
+    if (method === 'GET' && new URLSearchParams(path.split('?')[1] ?? '').get('status') === 'pending') {
+      const items = pendingDividendRows.filter(inAccount).map(withNet)
+      const totalGrossTHB = items.reduce((s, d) => s + d.gross * thbFactor(d.currency), 0)
+      const totalTaxTHB = items.reduce((s, d) => s + d.withholdingTax * thbFactor(d.currency), 0)
+      const list: DividendList = {
+        fx: mockFx,
+        totalGrossTHB,
+        totalTaxTHB,
+        totalNetTHB: totalGrossTHB - totalTaxTHB,
+        unconvertedCount: 0,
+        items,
+      }
+      return list as T
+    }
     if (method === 'GET') {
       const year = new URLSearchParams(path.split('?')[1] ?? '').get('year')
       const items = dividendRows
@@ -755,6 +820,8 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       return withNet(updated) as T
     }
     if (method === 'DELETE') {
+      const existing = dividendRows.find((x) => x.id === param)
+      if (existing?.transactionId) transactions = transactions.filter((x) => x.id !== existing.transactionId)
       dividendRows = dividendRows.filter((x) => x.id !== param)
       return undefined as T
     }
