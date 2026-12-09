@@ -29,6 +29,24 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Built page carries the CSP
+        run: grep -q 'http-equiv="Content-Security-Policy"' dist/index.html
+
+  # Known vulnerabilities in any dependency fail this job. Dependabot opens
+  # the upgrade PRs.
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: npm audit
+        run: npm audit --audit-level=high
+
   e2e:
     runs-on: ubuntu-latest
     steps:
