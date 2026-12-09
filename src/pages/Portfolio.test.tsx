@@ -20,6 +20,10 @@ vi.mock('@/lib/portfolio', async (importOriginal) => ({
   createDividend: vi.fn(),
   updateDividend: vi.fn(),
   deleteDividend: vi.fn(),
+  syncDividends: vi.fn(),
+  listPendingDividends: vi.fn(),
+  confirmDividend: vi.fn(),
+  dismissDividend: vi.fn(),
 }))
 vi.mock('@/lib/accounts', () => ({ listAccounts: vi.fn() }))
 
@@ -108,6 +112,8 @@ describe('Portfolio page', () => {
     vi.clearAllMocks()
     vi.mocked(api.getPortfolio).mockResolvedValue(portfolio)
     vi.mocked(api.listDividends).mockResolvedValue(dividends)
+    vi.mocked(api.syncDividends).mockResolvedValue({ created: 0 })
+    vi.mocked(api.listPendingDividends).mockResolvedValue({ ...dividends, items: [] })
     // One investment account: new holdings default to it. Bank accounts never show.
     vi.mocked(accountsApi.listAccounts).mockResolvedValue([settrade, bank])
   })
@@ -675,5 +681,76 @@ describe('Portfolio page', () => {
     await user.click(screen.getByRole('button', { name: /dismiss/i }))
 
     await waitFor(() => expect(api.deleteDividend).toHaveBeenCalledWith('d1'))
+  })
+
+  describe('detected dividends', () => {
+    const pendingVoo = {
+      id: 'p1',
+      accountId: 'ibkr',
+      symbol: 'VOO',
+      payDate: '2026-12-01',
+      currency: 'USD' as const,
+      gross: 22.8,
+      withholdingTax: 3.42,
+      net: 19.38,
+      netTHB: 658.92,
+      status: 'pending' as const,
+      source: 'auto' as const,
+      exDate: '2026-12-01',
+      perShare: 1.9,
+      quantity: 12,
+      transactionId: null,
+    }
+
+    beforeEach(() => {
+      vi.mocked(api.listPendingDividends).mockResolvedValue({ ...dividends, items: [pendingVoo] })
+      vi.mocked(accountsApi.listAccounts).mockResolvedValue([settrade, ibkr])
+    })
+
+    it('looks for new dividends on open and badges the Dividends tab', async () => {
+      renderPage()
+      await waitFor(() => expect(api.syncDividends).toHaveBeenCalledTimes(1))
+      const tab = await screen.findByRole('tab', { name: /dividends/i })
+      await waitFor(() => expect(within(tab).getByText('1')).toBeInTheDocument())
+    })
+
+    it('confirms with the figures as paid, crediting the account', async () => {
+      vi.mocked(api.confirmDividend).mockResolvedValue({ ...pendingVoo, status: 'confirmed' })
+      const user = userEvent.setup()
+      renderPage('/portfolio?tab=dividends')
+
+      expect(await screen.findByText('Dividends to confirm')).toBeInTheDocument()
+      expect(screen.getByText(/\$1\.9000 × 12/)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Confirm VOO dividend' }))
+
+      const gross = await screen.findByLabelText('Gross (USD)')
+      await user.clear(gross)
+      await user.type(gross, '23')
+      await user.clear(screen.getByLabelText('Withholding tax'))
+      await user.type(screen.getByLabelText('Withholding tax'), '3.45')
+      await user.click(screen.getByRole('button', { name: 'Confirm' }))
+
+      await waitFor(() =>
+        expect(api.confirmDividend).toHaveBeenCalledWith('p1', {
+          payDate: '2026-12-01',
+          gross: 23,
+          withholdingTax: 3.45,
+          createTransaction: true,
+        }),
+      )
+      await waitFor(() => expect(api.listPendingDividends).toHaveBeenCalledTimes(2))
+    })
+
+    it('skips one with an undo window', async () => {
+      vi.mocked(api.dismissDividend).mockResolvedValue({ ...pendingVoo, status: 'dismissed' })
+      const user = userEvent.setup()
+      renderPage('/portfolio?tab=dividends')
+
+      await user.click(await screen.findByRole('button', { name: 'Skip VOO dividend' }))
+      expect(screen.queryByText('Dividends to confirm')).not.toBeInTheDocument()
+      expect(api.dismissDividend).not.toHaveBeenCalled()
+      await user.click(screen.getByRole('button', { name: /dismiss/i }))
+      await waitFor(() => expect(api.dismissDividend).toHaveBeenCalledWith('p1'))
+    })
   })
 })

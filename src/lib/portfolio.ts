@@ -176,6 +176,28 @@ export interface Dividend {
   withholdingTax: number
   net: number
   netTHB: number | null
+  /** Detected dividends start pending; only confirmed ones count in totals. Absent from older servers. */
+  status?: DividendStatus
+  source?: 'manual' | 'auto'
+  /** Detected ones: ex-dividend date, amount per share and units held then. */
+  exDate?: string | null
+  perShare?: number | null
+  quantity?: number | null
+  /** The income transaction made when it was confirmed. */
+  transactionId?: string | null
+}
+
+export type DividendStatus = 'pending' | 'confirmed' | 'dismissed'
+
+/** The figures as paid when confirming a detected dividend. */
+export interface ConfirmDividendInput {
+  payDate?: string
+  gross?: number
+  withholdingTax?: number
+  /** Record the net as income in its account (default true). */
+  createTransaction?: boolean
+  /** The net in the account's currency, when it differs from the dividend's. */
+  amount?: number
 }
 
 export interface DividendInput {
@@ -321,6 +343,26 @@ export async function updateDividend(id: string, input: Partial<DividendInput>):
 
 export async function deleteDividend(id: string): Promise<void> {
   await apiFetch<void>(`/dividends/${id}`, { method: 'DELETE', ...auth() })
+}
+
+/** Detected dividends waiting to be confirmed or skipped, newest first. */
+export async function listPendingDividends(accountId?: string): Promise<DividendList> {
+  return apiFetch<DividendList>(`/dividends${query({ status: 'pending', accountId })}`, auth())
+}
+
+/** Ask the server to look for new dividends on SET and US holdings. */
+export async function syncDividends(): Promise<{ created: number }> {
+  return apiFetch<{ created: number }>('/dividends/sync', { method: 'POST', body: {}, ...auth() })
+}
+
+/** Confirm a detected dividend; by default its net is recorded as income in its account. */
+export async function confirmDividend(id: string, input: ConfirmDividendInput = {}): Promise<Dividend> {
+  return apiFetch<Dividend>(`/dividends/${id}/confirm`, { method: 'POST', body: input, ...auth() })
+}
+
+/** Skip a detected dividend: it won't be detected again. */
+export async function dismissDividend(id: string): Promise<Dividend> {
+  return apiFetch<Dividend>(`/dividends/${id}/dismiss`, { method: 'POST', body: {}, ...auth() })
 }
 
 /**

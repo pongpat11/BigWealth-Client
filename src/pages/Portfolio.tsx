@@ -10,6 +10,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import { DividendForm } from '@/components/portfolio/DividendForm'
 import { DividendTable } from '@/components/portfolio/DividendTable'
 import { HoldingForm } from '@/components/portfolio/HoldingForm'
+import { ConfirmDividendForm, PendingDividends } from '@/components/portfolio/PendingDividends'
 import { FxNote, Message } from '@/components/portfolio/shared'
 import {
   accountLabel,
@@ -30,15 +31,18 @@ import {
   ASSET_CLASS_META,
   deleteDividend,
   deleteHolding,
+  dismissDividend,
   getPortfolio,
   GOLD_UNITS,
   GOLD_UNIT_META,
   goldUnitOf,
   holdingQuantityText,
   listDividends,
+  listPendingDividends,
   NO_ACCOUNT,
   roundPercents,
   sortHoldings,
+  syncDividends,
   totalValueTHB,
   type HoldingSort,
   type Dividend,
@@ -292,10 +296,16 @@ function DividendsTab({
   accounts,
   accountsFailed,
   holdings,
+  pending,
+  onPendingChanged,
 }: {
   accountId?: string
   reloadKey: number
   onChanged: () => void
+  /** Detected dividends waiting for the user. */
+  pending: Dividend[]
+  /** Hide or put back a pending dividend locally (null: reload from the server). */
+  onPendingChanged: (fn: ((items: Dividend[]) => Dividend[]) | null) => void
   /** For the edit form. */
   accounts: Account[] | null
   accountsFailed: boolean
@@ -306,6 +316,7 @@ function DividendsTab({
   const [data, setData] = useState<DividendList | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<Dividend | null>(null)
+  const [confirming, setConfirming] = useState<Dividend | null>(null)
 
   useEffect(() => {
     let active = true
@@ -340,9 +351,21 @@ function DividendsTab({
     })
   }
 
+  function handleDismiss(dividend: Dividend) {
+    const index = pending.findIndex((d) => d.id === dividend.id)
+    undoable.remove({
+      message: t('Skipped {name} dividend', { name: dividend.symbol }),
+      hide: () => onPendingChanged((items) => items.filter((d) => d.id !== dividend.id)),
+      restore: () => onPendingChanged((items) => reinsert(items, dividend, index)),
+      commit: () => dismissDividend(dividend.id).then(() => undefined),
+      onCommitted: () => onPendingChanged(null),
+    })
+  }
+
   return (
     <>
       {undoable.toast}
+      <PendingDividends items={pending} onConfirm={setConfirming} onDismiss={handleDismiss} />
       <div className="flex gap-2" role="group" aria-label={t('Dividend period')}>
         {[
           { all: false, label: String(thisYear) },
@@ -415,6 +438,22 @@ function DividendsTab({
             <DividendTable items={data.items} onEdit={setEditing} onDelete={handleDelete} />
           )}
         </>
+      )}
+
+      {confirming && (
+        <Sheet label={t('Confirm dividend')} onClose={() => setConfirming(null)}>
+          <ConfirmDividendForm
+            key={confirming.id}
+            dividend={confirming}
+            accounts={accounts}
+            onDone={() => {
+              setConfirming(null)
+              onPendingChanged(null)
+              onChanged()
+            }}
+            onClose={() => setConfirming(null)}
+          />
+        </Sheet>
       )}
 
       {editing && (
@@ -506,6 +545,39 @@ export function Portfolio() {
   const [accountsFailed, setAccountsFailed] = useState(false)
   // Whether some holdings have no account yet.
   const [hasUnassigned, setHasUnassigned] = useState(false)
+  // Detected dividends waiting to be confirmed (badge on the Dividends tab).
+  const [pending, setPending] = useState<Dividend[]>([])
+  const [pendingKey, setPendingKey] = useState(0)
+  // Whether the server was asked to look for new dividends (once per visit).
+  const [synced, setSynced] = useState(false)
+
+  // Ask the server to look for new dividends, then show what's waiting. A
+  // server without the feature (or offline) just shows nothing.
+  useEffect(() => {
+    let active = true
+    syncDividends()
+      .catch(() => {})
+      .finally(() => active && setSynced(true))
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!synced) return
+    let active = true
+    listPendingDividends(accountFilter || undefined)
+      .then((list) => active && setPending(list.items.filter((d) => (d.status ?? 'pending') === 'pending')))
+      .catch(() => active && setPending([]))
+    return () => {
+      active = false
+    }
+  }, [synced, pendingKey, reloadKey, accountFilter])
+
+  function changePending(fn: ((items: Dividend[]) => Dividend[]) | null) {
+    if (fn) setPending(fn)
+    else setPendingKey((k) => k + 1)
+  }
 
   useEffect(() => {
     let active = true
@@ -809,6 +881,14 @@ export function Portfolio() {
             }
           >
             {label}
+            {value === 'dividends' && pending.length > 0 && (
+              <span
+                className="tnum ml-1.5 rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white"
+                aria-label={t('{n} to confirm', { n: pending.length })}
+              >
+                {pending.length}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -865,6 +945,8 @@ export function Portfolio() {
             accounts={accounts}
             accountsFailed={accountsFailed}
             holdings={shown?.holdings ?? []}
+            pending={pending}
+            onPendingChanged={changePending}
           />
         )}
       </div>
