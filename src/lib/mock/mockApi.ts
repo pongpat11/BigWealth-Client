@@ -11,11 +11,14 @@ import type { Label } from '../labels'
 import { nextOccurrenceOnOrAfter, todayKey, type RecurringRule } from '../recurring'
 import {
   goldUnitOf,
+  previewTrade,
   type AssetClass,
   type Dividend,
   type DividendList,
   type Holding,
   type HoldingDetail,
+  type HoldingEvent,
+  type HoldingEventInput,
   type Portfolio,
 } from '../portfolio'
 import type { Report, ReportRange } from '../reports'
@@ -112,6 +115,10 @@ function withCurrentBalance(a: StoredAccount): Account {
     if (t.accountId !== a.id) continue
     if (t.type === 'income') income += t.amount
     else expense += t.amount
+  }
+  // Cash moved by buying and selling holdings (signed: − out, + in).
+  for (const e of holdingEvents) {
+    if (e.cashAccountId === a.id && e.cashCurrency === a.currency) income += e.cashAmount
   }
   const delta = a.type === 'debt' ? expense - income : income - expense
   const cashBalance = a.balance + delta
@@ -269,6 +276,21 @@ let holdings: StoredHolding[] = [
   { id: 'h-btc', accountId: 'binance', symbol: 'BTC', name: 'Bitcoin', assetClass: 'crypto', currency: 'USD', quantity: 0.045, avgCost: 61000, price: 68500, priceUpdatedAt: daysAgo(1), autoPrice: true },
   { id: 'h-gold', accountId: null, symbol: 'GOLD', name: 'Gold bar 96.5%', assetClass: 'gold', goldUnit: 'baht', currency: 'THB', quantity: 2, avgCost: 41000, price: 44200, priceUpdatedAt: daysAgo(3) },
   { id: 'h-gold-oz', accountId: 'ibkr', symbol: 'XAU', name: 'Gold spot', assetClass: 'gold', goldUnit: 'oz', currency: 'USD', quantity: 1.5, avgCost: 2950, price: 3480, priceUpdatedAt: daysAgo(1), autoPrice: true },
+]
+// Buys, sales and adjustments, applied to `holdings` as they are recorded.
+let holdingEvents: HoldingEvent[] = [
+  {
+    id: 'e-ptt-1', holdingId: 'h-ptt', kind: 'buy', symbol: 'PTT', currency: 'THB', date: dateIn(-20),
+    quantity: 1000, price: 36, fee: 79.18, quantityBefore: 4000, quantityAfter: 5000,
+    avgCostBefore: 34.10, avgCostAfter: 34.5, realizedGain: null, realizedGainTHB: null,
+    cashAccountId: 'settrade', cashAmount: -36079.18, cashCurrency: 'THB', note: null, createdAt: daysAgo(20),
+  },
+  {
+    id: 'e-cpall-1', holdingId: 'h-cpall', kind: 'sell', symbol: 'CPALL', currency: 'THB', date: dateIn(-12),
+    quantity: 500, price: 64, fee: 70.4, quantityBefore: 4500, quantityAfter: 4000,
+    avgCostBefore: 62, avgCostAfter: 62, realizedGain: 929.6, realizedGainTHB: 929.6,
+    cashAccountId: 'settrade', cashAmount: 31929.6, cashCurrency: 'THB', note: null, createdAt: daysAgo(12),
+  },
 ]
 type StoredDividend = Omit<Dividend, 'net' | 'netTHB'>
 let dividendRows: StoredDividend[] = [
@@ -533,6 +555,9 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
     const totalDividendsTHB = dividendRows
       .filter(inAccount)
       .reduce((s, d) => s + (d.gross - d.withholdingTax) * thbFactor(d.currency), 0)
+    const totalRealizedTHB = holdingEvents
+      .filter((e) => inAccount({ accountId: holdings.find((h) => h.id === e.holdingId)?.accountId ?? null }))
+      .reduce((s, e) => s + (e.realizedGain ?? 0) * thbFactor(e.currency), 0)
     const byClass = new Map<Holding['assetClass'], number>()
     for (const h of rows) {
       byClass.set(h.assetClass, (byClass.get(h.assetClass) ?? 0) + (h.marketValueTHB ?? 0))
@@ -545,7 +570,8 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       totalGainPct: totalCostTHB > 0 ? ((totalValueTHB - totalCostTHB) / totalCostTHB) * 100 : null,
       unconvertedCount: 0,
       totalDividendsTHB,
-      totalReturnTHB: totalValueTHB - totalCostTHB + totalDividendsTHB,
+      totalRealizedTHB,
+      totalReturnTHB: totalValueTHB - totalCostTHB + totalDividendsTHB + totalRealizedTHB,
       holdings: rows,
       allocation: [...byClass.entries()]
         .map(([assetClass, valueTHB]) => ({
@@ -559,16 +585,76 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
     return portfolio as T
   }
   if (resource === 'holdings') {
-    if (method === 'POST') {
-      const input = body as unknown as Omit<StoredHolding, 'id' | 'priceUpdatedAt' | 'price'> & { price?: number }
+    if (method === 'POST' && !param) {
+      const { trade, ...input } = body as unknown as Omit<StoredHolding, 'id' | 'priceUpdatedAt' | 'price'> & {
+        price?: number
+        trade?: { date: string; fee?: number }
+      }
       assertInvestmentAccount(input.accountId)
       // No market feed in the mock: an auto-priced holding without a price gets its cost.
       const h = { ...input, accountId: input.accountId ?? null, price: input.price ?? input.avgCost, id: id(), priceUpdatedAt: now() }
+      if (trade) {
+        const t = previewTrade({ quantity: 0, avgCost: 0 }, 'buy', h.quantity, h.avgCost, trade.fee ?? 0)!
+        holdingEvents = [
+          ...holdingEvents,
+          {
+            id: id(), holdingId: h.id, kind: 'buy', symbol: h.symbol, currency: h.currency, date: trade.date,
+            quantity: h.quantity, price: h.avgCost, fee: trade.fee ?? 0, quantityBefore: 0, quantityAfter: h.quantity,
+            avgCostBefore: 0, avgCostAfter: t.avgCostAfter, realizedGain: null, realizedGainTHB: null,
+            cashAccountId: h.accountId, cashAmount: h.accountId ? t.cash : 0, cashCurrency: h.currency, note: null,
+            createdAt: now(),
+          },
+        ]
+        h.avgCost = t.avgCostAfter
+      }
       holdings = [...holdings, h]
       return valued(h) as T
     }
     const existing = holdings.find((x) => x.id === param)
     if (!existing) notFound('Holding')
+    if (seg[2] === 'events' && method === 'POST') {
+      const input = body as unknown as HoldingEventInput
+      const before = { quantity: existing.quantity, avgCost: existing.avgCost }
+      let after: { quantity: number; avgCost: number }
+      let cash = 0
+      let realizedGain: number | null = null
+      if (input.kind === 'adjust') {
+        after = { quantity: input.quantity, avgCost: input.avgCost ?? existing.avgCost }
+      } else {
+        if (input.kind === 'sell' && input.quantity > existing.quantity) {
+          throw new ApiError(400, `You hold ${existing.quantity} units: you can't sell more than that`)
+        }
+        const t = previewTrade(before, input.kind, input.quantity, input.price ?? 0, input.fee ?? 0)
+        if (!t) throw new ApiError(400, 'Enter how many units')
+        after = { quantity: t.quantityAfter, avgCost: t.avgCostAfter }
+        cash = t.cash
+        realizedGain = t.realizedGain
+      }
+      const cashAccountId =
+        input.kind === 'adjust' ? null : input.cashAccountId === undefined ? existing.accountId ?? null : input.cashAccountId
+      const cashAccount = accounts.find((a) => a.id === cashAccountId)
+      const factor = cashAccount && cashAccount.currency !== existing.currency
+        ? (existing.currency === 'USD' ? MOCK_USD_THB : 1 / MOCK_USD_THB)
+        : 1
+      const cashAmount = !cashAccount
+        ? 0
+        : input.cashAmount !== undefined
+          ? Math.sign(cash) * input.cashAmount
+          : Math.round(cash * factor * 100) / 100
+      const event: HoldingEvent = {
+        id: id(), holdingId: existing.id, kind: input.kind, symbol: existing.symbol, currency: existing.currency,
+        date: input.date, quantity: input.kind === 'adjust' ? after.quantity - before.quantity : input.quantity,
+        price: input.price ?? 0, fee: input.fee ?? 0, quantityBefore: before.quantity, quantityAfter: after.quantity,
+        avgCostBefore: before.avgCost, avgCostAfter: after.avgCost, realizedGain,
+        realizedGainTHB: realizedGain === null ? null : realizedGain * thbFactor(existing.currency),
+        cashAccountId: cashAccount ? cashAccount.id : null, cashAmount,
+        cashCurrency: cashAccount ? cashAccount.currency : existing.currency, note: input.note ?? null, createdAt: now(),
+      }
+      holdingEvents = [...holdingEvents, event]
+      const updated = { ...existing, ...after }
+      holdings = holdings.map((x) => (x.id === param ? updated : x))
+      return { holding: valued(updated), event } as T
+    }
     if (method === 'GET') {
       const h = valued(existing)
       const dividends = dividendRows
@@ -577,7 +663,12 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         .map(withNet)
       const dividendsNetTHB = dividends.reduce((s, d) => s + d.net * thbFactor(d.currency), 0)
       const gainTHB = h.marketValueTHB !== null && h.costBasisTHB !== null ? h.marketValueTHB - h.costBasisTHB : null
-      const totalReturnTHB = gainTHB === null ? null : gainTHB + dividendsNetTHB
+      const events = holdingEvents
+        .filter((e) => e.holdingId === h.id)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+      const realizedGain = events.reduce((s, e) => s + (e.realizedGain ?? 0), 0)
+      const realizedGainTHB = realizedGain * thbFactor(h.currency)
+      const totalReturnTHB = gainTHB === null ? null : gainTHB + dividendsNetTHB + realizedGainTHB
       const detail: HoldingDetail = {
         ...h,
         fx: mockFx,
@@ -586,6 +677,9 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         dividends,
         dividendsNetTHB,
         dividendsUnconverted: 0,
+        events,
+        realizedGain,
+        realizedGainTHB,
         totalReturnTHB,
         totalReturnPct: totalReturnTHB !== null && h.costBasisTHB ? (totalReturnTHB / h.costBasisTHB) * 100 : null,
       }
@@ -601,8 +695,27 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
     }
     if (method === 'DELETE') {
       holdings = holdings.filter((x) => x.id !== param)
+      holdingEvents = holdingEvents.map((e) => (e.holdingId === param ? { ...e, holdingId: null } : e))
       return undefined as T
     }
+  }
+  if (resource === 'holding-events' && method === 'DELETE') {
+    const event = holdingEvents.find((e) => e.id === param)
+    if (!event) notFound('Entry')
+    const h = holdings.find((x) => x.id === event.holdingId)
+    if (h) {
+      const latest = holdingEvents
+        .filter((e) => e.holdingId === h.id)
+        .reduce((a, b) => (b.createdAt > a.createdAt ? b : a))
+      if (latest.id !== event.id) {
+        throw new ApiError(409, 'Only the latest entry can be undone. Undo the newer ones first.')
+      }
+      holdings = holdings.map((x) =>
+        x.id === h.id ? { ...x, quantity: event.quantityBefore, avgCost: event.avgCostBefore } : x,
+      )
+    }
+    holdingEvents = holdingEvents.filter((e) => e.id !== param)
+    return undefined as T
   }
   if (resource === 'dividends') {
     if (method === 'GET') {

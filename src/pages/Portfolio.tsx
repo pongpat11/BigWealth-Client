@@ -765,15 +765,21 @@ export function Portfolio() {
             </span>
             <span className="text-xs text-brand-100">{t('vs cost')}</span>
           </div>
-          {/* Dividends received count towards the return; older servers don't send them. */}
-          {portfolio.totalDividendsTHB !== undefined &&
-            portfolio.totalReturnTHB !== undefined &&
-            portfolio.totalDividendsTHB > 0 && (
+          {/* Dividends received and gains from sales count towards the return;
+              older servers don't send them. */}
+          {portfolio.totalReturnTHB !== undefined &&
+            ((portfolio.totalDividendsTHB ?? 0) > 0 || (portfolio.totalRealizedTHB ?? 0) !== 0) && (
               <p className="tnum mt-2 text-xs text-brand-100">
-                {t('+ {dividends} dividends = {total} total return', {
-                  dividends: formatTHB(portfolio.totalDividendsTHB),
-                  total: formatSignedTHB(portfolio.totalReturnTHB),
-                })}
+                {(portfolio.totalRealizedTHB ?? 0) === 0
+                  ? t('+ {dividends} dividends = {total} total return', {
+                      dividends: formatTHB(portfolio.totalDividendsTHB ?? 0),
+                      total: formatSignedTHB(portfolio.totalReturnTHB),
+                    })
+                  : t('{dividends} dividends, {realized} from sales = {total} total return', {
+                      dividends: formatSignedTHB(portfolio.totalDividendsTHB ?? 0),
+                      realized: formatSignedTHB(portfolio.totalRealizedTHB ?? 0),
+                      total: formatSignedTHB(portfolio.totalReturnTHB),
+                    })}
               </p>
             )}
         </section>
