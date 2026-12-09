@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Pencil, Plus } from 'lucide-react'
+import { ArrowLeft, Minus, Pencil, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { Sheet } from '@/components/ui/Sheet'
@@ -8,6 +8,8 @@ import { Skeleton } from '@/components/ui/Skeleton'
 import { DividendForm } from '@/components/portfolio/DividendForm'
 import { DividendTable } from '@/components/portfolio/DividendTable'
 import { HoldingForm } from '@/components/portfolio/HoldingForm'
+import { TradeForm } from '@/components/portfolio/TradeForm'
+import { TradeHistory } from '@/components/portfolio/TradeHistory'
 import { FxNote } from '@/components/portfolio/shared'
 import { accountLabel, gainText, gainTone, native, priceAge, signedNative } from '@/components/portfolio/format'
 import { ApiError } from '@/lib/api'
@@ -17,10 +19,13 @@ import { t } from '@/lib/i18n'
 import {
   ASSET_CLASS_META,
   deleteDividend,
+  deleteHoldingEvent,
   getHolding,
   holdingQuantityText,
   type Dividend,
   type HoldingDetail as HoldingDetailData,
+  type HoldingEvent,
+  type HoldingEventKind,
 } from '@/lib/portfolio'
 import { reinsert, useUndoableDelete } from '@/lib/useUndoableDelete'
 import { handOffDeletedHolding } from '@/lib/holdingHandoff'
@@ -48,9 +53,11 @@ function HoldingDetailView({ id }: { id: string }) {
   const [holding, setHolding] = useState<HoldingDetailData | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
-  const [accounts, setAccounts] = useState<Account[] | null>(null)
+  // Every account (trades can pay from a bank); holdings and dividends use the investment ones.
+  const [allAccounts, setAllAccounts] = useState<Account[] | null>(null)
+  const accounts = allAccounts && allAccounts.filter((a) => a.type === 'investment')
   const [accountsFailed, setAccountsFailed] = useState(false)
-  const [sheet, setSheet] = useState<'closed' | 'edit' | 'dividend' | Dividend>('closed')
+  const [sheet, setSheet] = useState<'closed' | 'edit' | 'dividend' | HoldingEventKind | Dividend>('closed')
 
   useEffect(() => {
     let live = true
@@ -73,7 +80,7 @@ function HoldingDetailView({ id }: { id: string }) {
   useEffect(() => {
     let live = true
     listAccounts()
-      .then((rows) => live && setAccounts(rows.filter((a) => a.type === 'investment')))
+      .then((rows) => live && setAllAccounts(rows))
       .catch(() => live && setAccountsFailed(true))
     return () => {
       live = false
@@ -93,6 +100,23 @@ function HoldingDetailView({ id }: { id: string }) {
       restore: () => setDividends((rows) => reinsert(rows, dividend, index)),
       commit: () => deleteDividend(dividend.id),
       // Totals come from the server.
+      onCommitted: () => setReloadKey((k) => k + 1),
+    })
+  }
+
+  function handleUndoEvent(event: HoldingEvent) {
+    const index = (holding?.events ?? []).findIndex((e) => e.id === event.id)
+    const setEvents = (fn: (rows: HoldingEvent[]) => HoldingEvent[]) =>
+      setHolding((h) => (h ? { ...h, events: fn(h.events ?? []) } : h))
+    undoable.remove({
+      message: t('Undid {name} {kind}', {
+        name: event.symbol,
+        kind: (event.kind === 'buy' ? t('buy') : event.kind === 'sell' ? t('sale') : t('adjustment')),
+      }),
+      hide: () => setEvents((rows) => rows.filter((e) => e.id !== event.id)),
+      restore: () => setEvents((rows) => reinsert(rows, event, index)),
+      commit: () => deleteHoldingEvent(event.id),
+      // Quantity, cost and totals come back from the server.
       onCommitted: () => setReloadKey((k) => k + 1),
     })
   }
@@ -194,6 +218,19 @@ function HoldingDetailView({ id }: { id: string }) {
       value: formatSignedTHB(holding.dividendsNetTHB),
       tone: gainTone(holding.dividendsNetTHB),
     },
+    // Only once something was sold here (older servers don't send it).
+    ...(holding.realizedGain !== undefined && (holding.events ?? []).some((e) => e.kind === 'sell')
+      ? [
+          {
+            label: t('Gains from sales'),
+            value:
+              holding.realizedGainTHB != null
+                ? formatSignedTHB(holding.realizedGainTHB)
+                : signedNative(holding.realizedGain, holding.currency),
+            tone: gainTone(holding.realizedGain),
+          },
+        ]
+      : []),
   ]
 
   return (
@@ -259,6 +296,25 @@ function HoldingDetailView({ id }: { id: string }) {
         </dl>
       </section>
 
+      {/* Older servers can't record trades: they send no events. */}
+      {holding.events !== undefined && (
+        <div className="flex gap-2">
+          <Button className="flex-1" onClick={() => setSheet('buy')}>
+            <Plus size={16} aria-hidden />
+            {t('Buy')}
+          </Button>
+          <Button
+            className="flex-1"
+            variant="secondary"
+            disabled={holding.quantity <= 0}
+            onClick={() => setSheet('sell')}
+          >
+            <Minus size={16} aria-hidden />
+            {t('Sell')}
+          </Button>
+        </div>
+      )}
+
       <Card>
         <CardHeader title={t('Total return')} />
         <CardBody className="space-y-2 pt-3">
@@ -292,6 +348,35 @@ function HoldingDetailView({ id }: { id: string }) {
       {/* Only a dollar holding (or dollar dividends) depends on the rate. */}
       {(usd || holding.dividends.some((d) => d.currency !== 'THB')) && (
         <FxNote fx={holding.fx} unconverted={holding.marketValueTHB === null ? 1 : 0} />
+      )}
+
+      {holding.events !== undefined && (
+        <section aria-label={t('Trades')} className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <h2 className="text-[11px] font-semibold uppercase tracking-widest text-[var(--color-muted)]">
+              {t('Trades')}
+            </h2>
+            <Button size="sm" variant="secondary" onClick={() => setSheet('adjust')}>
+              {t('Adjust')}
+            </Button>
+          </div>
+          {holding.events.length === 0 ? (
+            <Card>
+              <CardBody>
+                <p className="text-sm text-[var(--color-muted)]">
+                  {t('No trades recorded yet. Buy and Sell update the quantity and average cost for you, and move the cash in the account.')}
+                </p>
+              </CardBody>
+            </Card>
+          ) : (
+            <TradeHistory
+              holding={holding}
+              events={holding.events}
+              accounts={allAccounts}
+              onUndo={handleUndoEvent}
+            />
+          )}
+        </section>
       )}
 
       <section aria-label={t('Dividends')} className="space-y-1.5">
@@ -330,7 +415,21 @@ function HoldingDetailView({ id }: { id: string }) {
           />
         </Sheet>
       )}
-      {sheet !== 'closed' && sheet !== 'edit' && (
+      {(sheet === 'buy' || sheet === 'sell' || sheet === 'adjust') && (
+        <Sheet
+          label={sheet === 'buy' ? t('Buy') : sheet === 'sell' ? t('Sell') : t('Adjust')}
+          onClose={() => setSheet('closed')}
+        >
+          <TradeForm
+            holding={holding}
+            accounts={allAccounts}
+            initialKind={sheet}
+            onDone={handleChanged}
+            onClose={() => setSheet('closed')}
+          />
+        </Sheet>
+      )}
+      {typeof sheet === 'object' || sheet === 'dividend' ? (
         <Sheet label={sheet === 'dividend' ? t('New dividend') : t('Edit dividend')} onClose={() => setSheet('closed')}>
           <DividendForm
             key={sheet === 'dividend' ? 'new' : sheet.id}
@@ -345,7 +444,7 @@ function HoldingDetailView({ id }: { id: string }) {
             onClose={() => setSheet('closed')}
           />
         </Sheet>
-      )}
+      ) : null}
     </div>
   )
 }

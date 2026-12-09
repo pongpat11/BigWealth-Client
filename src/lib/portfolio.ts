@@ -97,6 +97,53 @@ export interface HoldingInput {
   autoPrice: boolean
   /** Investment account that holds it (the form requires one). */
   accountId?: string
+  /** New holdings only: record it as a purchase at `avgCost`, paid from the account's cash. */
+  trade?: { date: string; fee?: number }
+}
+
+export type HoldingEventKind = 'buy' | 'sell' | 'adjust'
+
+/** A buy, sale or quantity correction recorded on a holding. */
+export interface HoldingEvent {
+  id: string
+  holdingId: string | null
+  kind: HoldingEventKind
+  symbol: string
+  currency: Currency
+  date: string // 'YYYY-MM-DD'
+  /** Units bought or sold; for an adjustment, the change (signed). */
+  quantity: number
+  price: number
+  fee: number
+  quantityBefore: number
+  quantityAfter: number
+  avgCostBefore: number
+  avgCostAfter: number
+  /** Sales only, in the holding's currency. */
+  realizedGain: number | null
+  realizedGainTHB: number | null
+  cashAccountId: string | null
+  /** Signed, in cashCurrency: negative for a buy, positive for a sale. */
+  cashAmount: number
+  cashCurrency: Currency
+  note: string | null
+  createdAt: string
+}
+
+export interface HoldingEventInput {
+  kind: HoldingEventKind
+  date: string
+  /** buy / sell: units traded. adjust: the new total held. */
+  quantity: number
+  price?: number
+  fee?: number
+  /** adjust: the new average cost. */
+  avgCost?: number
+  /** Where the cash moves: an account, null for none; omitted = the holding's account. */
+  cashAccountId?: string | null
+  /** The cash moved in that account's currency, when it differs from the holding's. */
+  cashAmount?: number
+  note?: string
 }
 
 export interface Portfolio {
@@ -109,7 +156,9 @@ export interface Portfolio {
   unconvertedCount: number
   /** Net dividends received to date (same account filter), in THB. Absent from older servers. */
   totalDividendsTHB?: number
-  /** totalGainTHB + totalDividendsTHB. */
+  /** Gains realised by sales recorded in the app, in THB. Absent from older servers. */
+  totalRealizedTHB?: number
+  /** totalGainTHB + totalDividendsTHB + totalRealizedTHB. */
   totalReturnTHB?: number
   holdings: Holding[]
   allocation: { assetClass: AssetClass; valueTHB: number; pct: number }[]
@@ -150,7 +199,12 @@ export interface HoldingDetail extends Holding {
   dividendsNetTHB: number
   /** Dividends left out of dividendsNetTHB for lack of an exchange rate. */
   dividendsUnconverted: number
-  /** gainTHB + dividends, and as a % of the THB cost. */
+  /** Buys, sales and adjustments, newest first. Absent from older servers. */
+  events?: HoldingEvent[]
+  /** Gains realised by its sales, in its currency and in THB. */
+  realizedGain?: number
+  realizedGainTHB?: number | null
+  /** gainTHB + dividends + realised gains, and as a % of the THB cost. */
   totalReturnTHB: number | null
   totalReturnPct: number | null
 }
@@ -197,6 +251,59 @@ export async function updateHolding(id: string, input: Partial<HoldingInput>): P
 
 export async function deleteHolding(id: string): Promise<void> {
   await apiFetch<void>(`/holdings/${id}`, { method: 'DELETE', ...auth() })
+}
+
+/** Buy, sell or adjust a holding; returns the updated holding and the new entry. */
+export async function createHoldingEvent(
+  holdingId: string,
+  input: HoldingEventInput,
+): Promise<{ holding: Holding; event: HoldingEvent }> {
+  return apiFetch(`/holdings/${holdingId}/events`, { method: 'POST', body: input, ...auth() })
+}
+
+/** Undo a holding's latest buy, sale or adjustment (the cash moves back). */
+export async function deleteHoldingEvent(id: string): Promise<void> {
+  await apiFetch<void>(`/holding-events/${id}`, { method: 'DELETE', ...auth() })
+}
+
+/** The entry applied last: the only one that can be undone. */
+export function latestEvent(events: HoldingEvent[]): HoldingEvent | undefined {
+  return events.reduce<HoldingEvent | undefined>(
+    (latest, e) => (!latest || e.createdAt > latest.createdAt ? e : latest),
+    undefined,
+  )
+}
+
+/**
+ * What a buy or sale would do, as the server works it out: the new quantity
+ * and average cost, the cash it moves in the holding's currency (− out,
+ * + in) and, for a sale, the gain realised. null while the input is incomplete.
+ */
+export function previewTrade(
+  held: { quantity: number; avgCost: number },
+  kind: 'buy' | 'sell',
+  quantity: number,
+  price: number,
+  fee: number,
+): { quantityAfter: number; avgCostAfter: number; cash: number; realizedGain: number | null } | null {
+  if (!(quantity > 0) || !(price >= 0) || !(fee >= 0)) return null
+  const gross = quantity * price
+  const round2 = (n: number) => Math.round(n * 100) / 100
+  if (kind === 'buy') {
+    const quantityAfter = held.quantity + quantity
+    return {
+      quantityAfter,
+      avgCostAfter: (held.quantity * held.avgCost + gross + fee) / quantityAfter,
+      cash: round2(-(gross + fee)),
+      realizedGain: null,
+    }
+  }
+  return {
+    quantityAfter: Math.max(0, held.quantity - quantity),
+    avgCostAfter: held.avgCost,
+    cash: round2(gross - fee),
+    realizedGain: round2((price - held.avgCost) * quantity - fee),
+  }
 }
 
 /** Dividends, newest first. Omit `year` for all of them, `accountId` for every account. */

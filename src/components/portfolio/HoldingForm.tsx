@@ -83,6 +83,10 @@ export function HoldingForm({
     autoPriceClasses.includes(assetClass) ||
     (initial?.autoPrice === true && initial.assetClass === assetClass)
   const followsMarket = canAutoPrice && autoPrice
+  // New holdings only: record it as a purchase, paid from the account's cash.
+  const [asPurchase, setAsPurchase] = useState(false)
+  const [tradeDate, setTradeDate] = useState(() => new Date().toLocaleDateString('en-CA'))
+  const [fee, setFee] = useState('')
   const [error, setError] = useState<FormError>(null)
   const fieldError = (field: string) => (error?.field === field ? error.message : undefined)
   const fail = (field: string, message: string) => setError({ field, message })
@@ -98,13 +102,25 @@ export function HoldingForm({
       return fail('account', t('Choose the account that holds it.'))
     }
     if (!symbol.trim()) return fail('symbol', t('Enter a symbol.'))
-    if (!Number.isFinite(qty) || qty <= 0) return fail('quantity', t('Enter a quantity greater than 0.'))
+    // A holding that was sold out keeps 0 units and can still be edited.
+    if (initial) {
+      if (quantity.trim() === '' || !Number.isFinite(qty) || qty < 0) {
+        return fail('quantity', t('Enter a quantity of 0 or more.'))
+      }
+    } else if (!Number.isFinite(qty) || qty <= 0) {
+      return fail('quantity', t('Enter a quantity greater than 0.'))
+    }
     if (avgCost.trim() === '' || !Number.isFinite(cost) || cost < 0) {
       return fail('avgCost', t('Enter the average cost per unit.'))
     }
     const priceGiven = price.trim() !== ''
     if (priceGiven ? !Number.isFinite(current) || current < 0 : !followsMarket) {
       return fail('price', t('Enter the current price per unit.'))
+    }
+    const feeValue = fee.trim() === '' ? 0 : Number(fee)
+    if (asPurchase) {
+      if (!tradeDate) return fail('tradeDate', t('Pick a date.'))
+      if (!Number.isFinite(feeValue) || feeValue < 0) return fail('fee', t('Enter a fee of 0 or more.'))
     }
     setError(null)
     setSaving(true)
@@ -122,6 +138,7 @@ export function HoldingForm({
       ...(priceGiven && { price: current }),
       autoPrice: followsMarket,
       ...(accountId && { accountId }),
+      ...(!initial && asPurchase && { trade: { date: tradeDate, ...(feeValue > 0 && { fee: feeValue }) } }),
     }
     try {
       if (initial) await updateHolding(initial.id, input)
@@ -271,7 +288,7 @@ export function HoldingForm({
           <div className="grid grid-cols-2 gap-3">
             <Input
               id="holding-cost"
-              label={t('Average cost / unit')}
+              label={asPurchase ? t('Price paid / unit') : t('Average cost / unit')}
               inputMode="decimal"
               placeholder="0"
               error={fieldError('avgCost')}
@@ -288,6 +305,45 @@ export function HoldingForm({
               onChange={(e) => setPrice(e.target.value)}
             />
           </div>
+          {!initial && (
+            <div className="space-y-3 rounded-xl bg-[var(--color-canvas)] px-3 py-2.5">
+              <label className="flex items-center justify-between gap-3">
+                <span className="text-sm text-[var(--color-ink)]">
+                  {t('Bought just now')}
+                  <span className="block text-xs text-[var(--color-muted)]">
+                    {t("Records a buy and takes what you paid from the account's cash. Leave off for something you already held.")}
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={asPurchase}
+                  onChange={(e) => setAsPurchase(e.target.checked)}
+                  className="size-5 accent-brand-600"
+                />
+              </label>
+              {asPurchase && (
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    id="holding-trade-date"
+                    label={t('Date')}
+                    type="date"
+                    error={fieldError('tradeDate')}
+                    value={tradeDate}
+                    onChange={(e) => setTradeDate(e.target.value)}
+                  />
+                  <Input
+                    id="holding-fee"
+                    label={t('Fees (optional)')}
+                    inputMode="decimal"
+                    placeholder="0"
+                    error={fieldError('fee')}
+                    value={fee}
+                    onChange={(e) => setFee(e.target.value)}
+                  />
+                </div>
+              )}
+            </div>
+          )}
           {canAutoPrice ? (
             <label className="flex items-center justify-between gap-3 rounded-xl bg-[var(--color-canvas)] px-3 py-2.5">
               <span className="text-sm text-[var(--color-ink)]">
