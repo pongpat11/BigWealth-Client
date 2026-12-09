@@ -298,14 +298,17 @@ function DividendsTab({
   holdings,
   pending,
   onPendingChanged,
+  onSkip,
 }: {
   accountId?: string
   reloadKey: number
   onChanged: () => void
-  /** Detected dividends waiting for the user. */
+  /** Detected dividends waiting for the user (skipped ones already left out). */
   pending: Dividend[]
-  /** Hide or put back a pending dividend locally (null: reload from the server). */
-  onPendingChanged: (fn: ((items: Dividend[]) => Dividend[]) | null) => void
+  /** Reload the pending list from the server. */
+  onPendingChanged: () => void
+  /** Hide a pending dividend while its skip can still be undone (false: show it again). */
+  onSkip: (id: string, skipped: boolean) => void
   /** For the edit form. */
   accounts: Account[] | null
   accountsFailed: boolean
@@ -352,13 +355,14 @@ function DividendsTab({
   }
 
   function handleDismiss(dividend: Dividend) {
-    const index = pending.findIndex((d) => d.id === dividend.id)
+    // Hidden by id rather than removed, so a reload during the undo window
+    // (after confirming another, say) can't bring it back or duplicate it.
     undoable.remove({
       message: t('Skipped {name} dividend', { name: dividend.symbol }),
-      hide: () => onPendingChanged((items) => items.filter((d) => d.id !== dividend.id)),
-      restore: () => onPendingChanged((items) => reinsert(items, dividend, index)),
+      hide: () => onSkip(dividend.id, true),
+      restore: () => onSkip(dividend.id, false),
       commit: () => dismissDividend(dividend.id).then(() => undefined),
-      onCommitted: () => onPendingChanged(null),
+      onCommitted: onPendingChanged,
     })
   }
 
@@ -448,7 +452,7 @@ function DividendsTab({
             accounts={accounts}
             onDone={() => {
               setConfirming(null)
-              onPendingChanged(null)
+              onPendingChanged()
               onChanged()
             }}
             onClose={() => setConfirming(null)}
@@ -567,16 +571,26 @@ export function Portfolio() {
     if (!synced) return
     let active = true
     listPendingDividends(accountFilter || undefined)
-      .then((list) => active && setPending(list.items.filter((d) => (d.status ?? 'pending') === 'pending')))
+      // Strictly `pending`: a server without detection ignores ?status= and
+      // answers with confirmed dividends, which carry no status.
+      .then((list) => active && setPending(list.items.filter((d) => d.status === 'pending')))
       .catch(() => active && setPending([]))
     return () => {
       active = false
     }
   }, [synced, pendingKey, reloadKey, accountFilter])
 
-  function changePending(fn: ((items: Dividend[]) => Dividend[]) | null) {
-    if (fn) setPending(fn)
-    else setPendingKey((k) => k + 1)
+  // Pending dividends skipped but still inside their undo window.
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
+  const shownPending = useMemo(() => pending.filter((d) => !skipped.has(d.id)), [pending, skipped])
+
+  function skipPending(id: string, skip: boolean) {
+    setSkipped((prev) => {
+      const next = new Set(prev)
+      if (skip) next.add(id)
+      else next.delete(id)
+      return next
+    })
   }
 
   useEffect(() => {
@@ -881,12 +895,12 @@ export function Portfolio() {
             }
           >
             {label}
-            {value === 'dividends' && pending.length > 0 && (
+            {value === 'dividends' && shownPending.length > 0 && (
               <span
                 className="tnum ml-1.5 rounded-full bg-brand-600 px-1.5 py-0.5 text-[10px] font-bold text-white"
-                aria-label={t('{n} to confirm', { n: pending.length })}
+                aria-label={t('{n} to confirm', { n: shownPending.length })}
               >
-                {pending.length}
+                {shownPending.length}
               </span>
             )}
           </button>
@@ -945,8 +959,9 @@ export function Portfolio() {
             accounts={accounts}
             accountsFailed={accountsFailed}
             holdings={shown?.holdings ?? []}
-            pending={pending}
-            onPendingChanged={changePending}
+            pending={shownPending}
+            onPendingChanged={() => setPendingKey((k) => k + 1)}
+            onSkip={skipPending}
           />
         )}
       </div>

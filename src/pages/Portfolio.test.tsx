@@ -741,6 +741,33 @@ describe('Portfolio page', () => {
       await waitFor(() => expect(api.listPendingDividends).toHaveBeenCalledTimes(2))
     })
 
+    it('shows nothing to confirm from a server that ignores ?status=', async () => {
+      // An older server answers with the confirmed list, without statuses.
+      vi.mocked(api.listPendingDividends).mockResolvedValue(dividends)
+      renderPage('/portfolio?tab=dividends')
+      await screen.findByText('Net received')
+      await waitFor(() => expect(api.listPendingDividends).toHaveBeenCalled())
+      expect(screen.queryByText('Dividends to confirm')).not.toBeInTheDocument()
+    })
+
+    it('keeps a skipped dividend hidden when the list reloads during its undo window', async () => {
+      const pendingPtt = { ...pendingVoo, id: 'p2', symbol: 'PTT', currency: 'THB' as const, accountId: 'settrade' }
+      vi.mocked(api.listPendingDividends).mockResolvedValue({ ...dividends, items: [pendingVoo, pendingPtt] })
+      vi.mocked(api.confirmDividend).mockResolvedValue({ ...pendingPtt, status: 'confirmed' })
+      const user = userEvent.setup()
+      renderPage('/portfolio?tab=dividends')
+
+      await user.click(await screen.findByRole('button', { name: 'Skip VOO dividend' }))
+      await user.click(screen.getByRole('button', { name: 'Confirm PTT dividend' }))
+      await user.click(await screen.findByRole('button', { name: 'Confirm' }))
+      await waitFor(() => expect(api.listPendingDividends).toHaveBeenCalledTimes(2))
+
+      // The reload still lists VOO (not dismissed yet), but it stays hidden.
+      expect(screen.queryByRole('button', { name: 'Skip VOO dividend' })).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: /undo/i }))
+      expect(await screen.findAllByRole('button', { name: 'Skip VOO dividend' })).toHaveLength(1)
+    })
+
     it('skips one with an undo window', async () => {
       vi.mocked(api.dismissDividend).mockResolvedValue({ ...pendingVoo, status: 'dismissed' })
       const user = userEvent.setup()
