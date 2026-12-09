@@ -321,6 +321,7 @@ function HoldingDetailView({ id }: { id: string }) {
         <Sheet label={t('Edit holding')} onClose={() => setSheet('closed')}>
           <HoldingForm
             initial={holding}
+            autoPriceClasses={holding.autoPriceClasses}
             accounts={accounts}
             accountsFailed={accountsFailed}
             onDone={handleChanged}

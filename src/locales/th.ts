@@ -364,6 +364,7 @@ export const th: Record<string, string> = {
   Symbol: 'ชื่อย่อ',
   'e.g. PTT': 'เช่น PTT',
   'e.g. PTT PCL': 'เช่น ปตท.',
+  'e.g. K-USA-A(A)': 'เช่น K-USA-A(A)',
   'Asset class': 'ประเภทสินทรัพย์',
   'Quantity (baht-weight)': 'จำนวน (บาททองคำ)',
   'Quantity (troy oz)': 'จำนวน (ออนซ์)',
@@ -384,6 +385,8 @@ export const th: Record<string, string> = {
     'ประมาณราคาต่อบาททองคำ 96.5% จากราคาตลาดโลก ราคาร้านทองจะสูงกว่าเล็กน้อย กรอกจำนวนเป็นบาททองคำ ไม่ใช่กรัม',
   'World gold price per troy ounce (gold futures, delayed up to 15 min).':
     'ราคาทองคำตลาดโลกต่อออนซ์ (สัญญาซื้อขายล่วงหน้า ล่าช้าได้ถึง 15 นาที)',
+  "Latest NAV from the SEC, published once a day. Use the fund's short name with its share class if it has one, e.g. K-USA-A(A).":
+    'NAV ล่าสุดจาก ก.ล.ต. อัปเดตวันละครั้ง ใช้ชื่อย่อกองทุน พร้อมชนิดหน่วยลงทุนถ้ามี เช่น K-USA-A(A)',
   'From the market each time you open Portfolio (delayed up to 15 min).':
     'ดึงจากตลาดทุกครั้งที่เปิดหน้าพอร์ต (ล่าช้าได้ถึง 15 นาที)',
   "Prices for {assetClass} aren't fetched automatically. Update the current price here when you want a fresh valuation.":

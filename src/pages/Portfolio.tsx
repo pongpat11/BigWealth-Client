@@ -813,6 +813,7 @@ export function Portfolio() {
             accounts={accounts}
             accountsFailed={accountsFailed}
             defaultAccountId={filteredAccount}
+            autoPriceClasses={portfolio?.autoPriceClasses}
             onDone={handleChanged}
             onClose={() => setForm('closed')}
           />

@@ -9,9 +9,20 @@ import type { DashboardSummary, MonthCashFlow } from '../dashboard'
 import type { Goal } from '../goals'
 import type { Label } from '../labels'
 import { nextOccurrenceOnOrAfter, todayKey, type RecurringRule } from '../recurring'
-import { goldUnitOf, type Dividend, type DividendList, type Holding, type HoldingDetail, type Portfolio } from '../portfolio'
+import {
+  goldUnitOf,
+  type AssetClass,
+  type Dividend,
+  type DividendList,
+  type Holding,
+  type HoldingDetail,
+  type Portfolio,
+} from '../portfolio'
 import type { Report, ReportRange } from '../reports'
 import type { Transaction, TransactionAccount, TransactionCategory } from '../transactions'
+
+// The mock server has an SEC key, so it prices Thai funds too.
+const MOCK_AUTO_PRICE_CLASSES: AssetClass[] = ['set', 'us', 'fund', 'crypto', 'gold']
 
 const now = () => new Date().toISOString()
 const id = () => Math.random().toString(36).slice(2, 10)
@@ -254,7 +265,7 @@ let holdings: StoredHolding[] = [
   { id: 'h-ptt', accountId: 'settrade', symbol: 'PTT', name: 'PTT PCL', assetClass: 'set', currency: 'THB', quantity: 5000, avgCost: 34.5, price: 38.25, priceUpdatedAt: daysAgo(2), autoPrice: true },
   { id: 'h-cpall', accountId: 'settrade', symbol: 'CPALL', name: 'CP All', assetClass: 'set', currency: 'THB', quantity: 4000, avgCost: 62, price: 58.5, priceUpdatedAt: daysAgo(2) },
   { id: 'h-voo', accountId: 'ibkr', symbol: 'VOO', name: 'Vanguard S&P 500', assetClass: 'us', currency: 'USD', quantity: 12, avgCost: 412, price: 498, priceUpdatedAt: daysAgo(1), autoPrice: true },
-  { id: 'h-kfsdiv', accountId: 'settrade', symbol: 'KFSDIV', name: 'Krungsri Dividend', assetClass: 'fund', currency: 'THB', quantity: 8200, avgCost: 18.2, price: 19.05, priceUpdatedAt: daysAgo(5) },
+  { id: 'h-kfsdiv', accountId: 'settrade', symbol: 'KFSDIV', name: 'Krungsri Dividend', assetClass: 'fund', currency: 'THB', quantity: 8200, avgCost: 18.2, price: 19.05, priceUpdatedAt: daysAgo(1), autoPrice: true },
   { id: 'h-btc', accountId: 'binance', symbol: 'BTC', name: 'Bitcoin', assetClass: 'crypto', currency: 'USD', quantity: 0.045, avgCost: 61000, price: 68500, priceUpdatedAt: daysAgo(1), autoPrice: true },
   { id: 'h-gold', accountId: null, symbol: 'GOLD', name: 'Gold bar 96.5%', assetClass: 'gold', goldUnit: 'baht', currency: 'THB', quantity: 2, avgCost: 41000, price: 44200, priceUpdatedAt: daysAgo(3) },
   { id: 'h-gold-oz', accountId: 'ibkr', symbol: 'XAU', name: 'Gold spot', assetClass: 'gold', goldUnit: 'oz', currency: 'USD', quantity: 1.5, avgCost: 2950, price: 3480, priceUpdatedAt: daysAgo(1), autoPrice: true },
@@ -543,6 +554,7 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
           pct: totalValueTHB > 0 ? (valueTHB / totalValueTHB) * 100 : 0,
         }))
         .sort((a, b) => b.valueTHB - a.valueTHB),
+      autoPriceClasses: MOCK_AUTO_PRICE_CLASSES,
     }
     return portfolio as T
   }
@@ -569,6 +581,7 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       const detail: HoldingDetail = {
         ...h,
         fx: mockFx,
+        autoPriceClasses: MOCK_AUTO_PRICE_CLASSES,
         gainTHB,
         dividends,
         dividendsNetTHB,
