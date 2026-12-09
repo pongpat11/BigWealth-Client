@@ -257,21 +257,45 @@ describe('Portfolio page', () => {
     await screen.findByText('฿395,250')
 
     await user.click(screen.getByRole('button', { name: /new holding/i }))
-    await user.type(screen.getByLabelText('Symbol'), 'kfsdiv')
-    await user.selectOptions(screen.getByLabelText(/asset class/i), 'fund')
+    await user.type(screen.getByLabelText('Symbol'), 'thb')
+    await user.selectOptions(screen.getByLabelText(/asset class/i), 'cash')
     expect(screen.queryByRole('checkbox', { name: /update price automatically/i })).toBeNull()
     await user.type(screen.getByLabelText('Quantity'), '2')
-    await user.type(screen.getByLabelText(/average cost/i), '41000')
+    await user.type(screen.getByLabelText(/average cost/i), '1')
     await user.click(screen.getByRole('button', { name: /add holding/i }))
     expect(await screen.findByText(/enter the current price/i)).toBeInTheDocument()
 
-    await user.type(screen.getByLabelText(/current price/i), '44200')
+    await user.type(screen.getByLabelText(/current price/i), '1')
     await user.click(screen.getByRole('button', { name: /add holding/i }))
     await waitFor(() =>
       expect(api.createHolding).toHaveBeenCalledWith(
-        expect.objectContaining({ assetClass: 'fund', price: 44200, autoPrice: false }),
+        expect.objectContaining({ assetClass: 'cash', price: 1, autoPrice: false }),
       ),
     )
+  })
+
+  it('prices a Thai fund from its NAV', async () => {
+    vi.mocked(api.createHolding).mockResolvedValue(ptt)
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('฿395,250')
+
+    await user.click(screen.getByRole('button', { name: /new holding/i }))
+    await user.selectOptions(screen.getByLabelText(/asset class/i), 'fund')
+    expect(screen.getByLabelText('Symbol')).toHaveAttribute('placeholder', 'e.g. K-USA-A(A)')
+    const auto = screen.getByRole('checkbox', { name: /update price automatically/i })
+    expect(auto).toBeChecked()
+    expect(screen.getByText(/latest nav from the sec/i)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Symbol'), 'k-usa-a(a)')
+    await user.type(screen.getByLabelText('Quantity'), '1000')
+    await user.type(screen.getByLabelText(/average cost/i), '14')
+    await user.click(screen.getByRole('button', { name: /add holding/i }))
+    await waitFor(() =>
+      expect(api.createHolding).toHaveBeenCalledWith(
+        expect.objectContaining({ symbol: 'K-USA-A(A)', assetClass: 'fund', autoPrice: true }),
+      ),
+    )
+    expect(vi.mocked(api.createHolding).mock.calls[0][0]).not.toHaveProperty('price')
   })
 
   it('offers an estimated gold price per baht-weight', async () => {

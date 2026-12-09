@@ -72,7 +72,7 @@ export function HoldingForm({
   const [quantity, setQuantity] = useState(initial ? String(initial.quantity) : '')
   const [avgCost, setAvgCost] = useState(initial ? String(initial.avgCost) : '')
   const [price, setPrice] = useState(initial ? String(initial.price) : '')
-  // New SET / US / crypto holdings follow the market unless switched off.
+  // New SET / US / fund / crypto / gold holdings follow the market unless switched off.
   const [autoPrice, setAutoPrice] = useState(initial ? Boolean(initial.autoPrice) : true)
   const canAutoPrice = AUTO_PRICE_CLASSES.includes(assetClass)
   const followsMarket = canAutoPrice && autoPrice
@@ -146,7 +146,7 @@ export function HoldingForm({
             <Input
               id="holding-symbol"
               label={t('Symbol')}
-              placeholder={t('e.g. PTT')}
+              placeholder={assetClass === 'fund' ? t('e.g. K-USA-A(A)') : t('e.g. PTT')}
               error={fieldError('symbol')}
               value={symbol}
               onChange={(e) => setSymbol(e.target.value)}
@@ -286,7 +286,9 @@ export function HoldingForm({
               <span className="text-sm text-[var(--color-ink)]">
                 {t('Update price automatically')}
                 <span className="block text-xs text-[var(--color-muted)]">
-                  {assetClass !== 'gold'
+                  {assetClass === 'fund'
+                    ? t("Latest NAV from the SEC, published once a day. Use the fund's short name with its share class if it has one, e.g. K-USA-A(A).")
+                    : assetClass !== 'gold'
                     ? t('From the market each time you open Portfolio (delayed up to 15 min).')
                     : goldUnit === 'oz'
                       ? t('World gold price per troy ounce (gold futures, delayed up to 15 min).')

@@ -1,7 +1,7 @@
 import { t } from '@/lib/i18n'
 // Portfolio API client: investment holdings and dividends. Prices are entered
-// by hand, or kept current by the server for SET, US, crypto and gold holdings
-// with autoPrice on. The server converts USD to THB with a daily reference rate.
+// by hand, or kept current by the server for SET, US, Thai fund, crypto and gold
+// holdings with autoPrice on (funds from the SEC's daily NAVs). The server converts USD to THB with a daily reference rate.
 import { apiFetch } from './api'
 import { getAccessToken } from './auth'
 import type { Currency } from '@/types'
@@ -10,7 +10,7 @@ export const ASSET_CLASSES = ['set', 'us', 'fund', 'crypto', 'gold', 'cash'] as 
 export type AssetClass = (typeof ASSET_CLASSES)[number]
 
 /** Classes the server can price automatically from the market feed. */
-export const AUTO_PRICE_CLASSES: readonly AssetClass[] = ['set', 'us', 'crypto', 'gold']
+export const AUTO_PRICE_CLASSES: readonly AssetClass[] = ['set', 'us', 'fund', 'crypto', 'gold']
 
 /** Labels and chart colours (DESIGN_SPEC §3 categorical palette). */
 export const ASSET_CLASS_META: Record<AssetClass, { label: string; color: string }> = {
