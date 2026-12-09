@@ -102,7 +102,14 @@ export function HoldingForm({
       return fail('account', t('Choose the account that holds it.'))
     }
     if (!symbol.trim()) return fail('symbol', t('Enter a symbol.'))
-    if (!Number.isFinite(qty) || qty <= 0) return fail('quantity', t('Enter a quantity greater than 0.'))
+    // A holding that was sold out keeps 0 units and can still be edited.
+    if (initial) {
+      if (quantity.trim() === '' || !Number.isFinite(qty) || qty < 0) {
+        return fail('quantity', t('Enter a quantity of 0 or more.'))
+      }
+    } else if (!Number.isFinite(qty) || qty <= 0) {
+      return fail('quantity', t('Enter a quantity greater than 0.'))
+    }
     if (avgCost.trim() === '' || !Number.isFinite(cost) || cost < 0) {
       return fail('avgCost', t('Enter the average cost per unit.'))
     }

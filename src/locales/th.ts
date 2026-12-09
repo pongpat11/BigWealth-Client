@@ -810,6 +810,7 @@ export const th: Record<string, string> = {
 
   // Holding trades (buy / sell / adjust)
   'Enter a fee of 0 or more.': 'ใส่ค่าธรรมเนียมตั้งแต่ 0 ขึ้นไป',
+  'Enter a quantity of 0 or more.': 'กรอกจำนวนตั้งแต่ 0 ขึ้นไป',
   'Price paid / unit': 'ราคาที่ซื้อ / หน่วย',
   'Bought just now': 'เพิ่งซื้อ',
   "Records a buy and takes what you paid from the account's cash. Leave off for something you already held.": 'บันทึกเป็นการซื้อ และหักเงินที่จ่ายจากเงินสดในบัญชี ปิดไว้ถ้าเป็นของที่ถืออยู่ก่อนแล้ว',

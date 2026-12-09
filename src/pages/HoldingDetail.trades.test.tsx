@@ -17,6 +17,7 @@ vi.mock('@/lib/portfolio', async (importOriginal) => ({
   createHoldingEvent: vi.fn(),
   deleteHoldingEvent: vi.fn(),
   createHolding: vi.fn(),
+  updateHolding: vi.fn(),
 }))
 vi.mock('@/lib/accounts', () => ({ listAccounts: vi.fn() }))
 
@@ -284,6 +285,28 @@ describe('New holding as a purchase', () => {
           trade: { date: expect.any(String), fee: 30 },
         }),
       ),
+    )
+  })
+})
+
+describe('Editing a sold-out holding', () => {
+  it('saves with 0 units', async () => {
+    vi.mocked(api.updateHolding).mockResolvedValue({ ...ptt, quantity: 0 })
+    const user = userEvent.setup()
+    render(
+      <HoldingForm
+        initial={{ ...ptt, quantity: 0 }}
+        accounts={[settrade]}
+        accountsFailed={false}
+        onDone={() => {}}
+        onClose={() => {}}
+      />,
+    )
+    await user.clear(screen.getByLabelText('Name (optional)'))
+    await user.type(screen.getByLabelText('Name (optional)'), 'PTT (sold)')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() =>
+      expect(api.updateHolding).toHaveBeenCalledWith('ptt', expect.objectContaining({ quantity: 0, name: 'PTT (sold)' })),
     )
   })
 })
