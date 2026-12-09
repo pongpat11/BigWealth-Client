@@ -1,30 +1,37 @@
+import { Suspense } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { RequireAuth } from '@/components/auth/RequireAuth'
 import { AppShell } from '@/components/layout/AppShell'
-import { AccountDetail } from '@/pages/AccountDetail'
-import { Accounts } from '@/pages/Accounts'
-import { Budgets } from '@/pages/Budgets'
-import { Categories } from '@/pages/Categories'
-import { Dashboard } from '@/pages/Dashboard'
-import { Debts } from '@/pages/Debts'
-import { Goals } from '@/pages/Goals'
-import { Labels } from '@/pages/Labels'
-import { Login } from '@/pages/Login'
-import { More } from '@/pages/More'
-import { NotFound } from '@/pages/NotFound'
-import { Portfolio } from '@/pages/Portfolio'
-import { HoldingDetail } from '@/pages/HoldingDetail'
-import { Recurring } from '@/pages/Recurring'
-import { Reports } from '@/pages/Reports'
-import { Export } from '@/pages/Export'
-import { Settings } from '@/pages/Settings'
-import { Transactions } from '@/pages/Transactions'
-import { ImportTransactions } from '@/pages/ImportTransactions'
+import { PageFallback } from '@/components/layout/PageFallback'
+import {
+  AccountDetail,
+  Accounts,
+  Budgets,
+  Categories,
+  Dashboard,
+  Debts,
+  Export,
+  Goals,
+  HoldingDetail,
+  ImportTransactions,
+  Labels,
+  Login,
+  More,
+  NotFound,
+  Portfolio,
+  Recurring,
+  Reports,
+  Settings,
+  Transactions,
+} from '@/pages/lazy'
 
 // Every app screen requires a session (RequireAuth). Unauthenticated visitors
 // are redirected to /login and returned to their target after signing in.
+// Screens load on demand (pages/lazy.ts); AppShell has its own Suspense so the
+// navigation stays put while a screen loads.
 function App() {
   return (
+    <Suspense fallback={<PageFallback />}>
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route element={<RequireAuth />}>
@@ -50,6 +57,7 @@ function App() {
         </Route>
       </Route>
     </Routes>
+    </Suspense>
   )
 }
 

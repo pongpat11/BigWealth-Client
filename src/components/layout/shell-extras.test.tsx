@@ -59,13 +59,14 @@ describe('ErrorBoundary', () => {
 })
 
 describe('unknown routes', () => {
-  it('shows a not-found screen inside the app shell', () => {
+  it('shows a not-found screen inside the app shell', async () => {
     render(
       <MemoryRouter initialEntries={['/no-such-page']}>
         <App />
       </MemoryRouter>,
     )
-    expect(screen.getByRole('heading', { name: /page not found/i })).toBeInTheDocument()
+    // Screens load on demand (pages/lazy.ts).
+    expect(await screen.findByRole('heading', { name: /page not found/i })).toBeInTheDocument()
     // Still inside the shell, so navigation is available.
     expect(screen.getAllByRole('link', { name: /transactions/i }).length).toBeGreaterThan(0)
   })
