@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { t } from '@/lib/i18n'
+import { ChunkLoadError } from '@/pages/lazy'
 
 interface Props {
   children: ReactNode
@@ -9,6 +10,8 @@ interface Props {
 
 interface State {
   failed: boolean
+  // The screen's code didn't load (offline, or a deploy replaced it).
+  chunk: boolean
 }
 
 /**
@@ -16,10 +19,16 @@ interface State {
  * app. Give it a `key` (e.g. the route path) to reset when the user navigates.
  */
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { failed: false }
+  state: State = { failed: false, chunk: false }
 
-  static getDerivedStateFromError(): State {
-    return { failed: true }
+  static getDerivedStateFromError(error: unknown): State {
+    return { failed: true, chunk: error instanceof ChunkLoadError }
+  }
+
+  private retry = () => {
+    // A failed lazy import can't be retried in place: reload the app.
+    if (this.state.chunk) window.location.reload()
+    else this.setState({ failed: false, chunk: false })
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -42,7 +51,7 @@ export class ErrorBoundary extends Component<Props, State> {
         <p className="max-w-xs text-xs text-[var(--color-muted)]">
           {t('Your data is safe. Try again, or pick another screen from the menu.')}
         </p>
-        <Button size="sm" onClick={() => this.setState({ failed: false })}>
+        <Button size="sm" onClick={this.retry}>
           {t('Try again')}
         </Button>
       </div>

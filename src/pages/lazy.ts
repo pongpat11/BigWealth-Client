@@ -12,6 +12,17 @@ const loaders: (() => Promise<unknown>)[] = []
 // error boundary show it.
 const RELOAD_KEY = 'bw-chunk-reload'
 
+/**
+ * A screen's code didn't load. React.lazy remembers the failure, so the only
+ * way to retry is a page reload: ErrorBoundary's "Try again" does that.
+ */
+export class ChunkLoadError extends Error {
+  constructor(cause: unknown) {
+    super('Could not load this screen', { cause })
+    this.name = 'ChunkLoadError'
+  }
+}
+
 function page<K extends string>(
   load: () => Promise<Record<K, ComponentType>>,
   name: K,
@@ -30,7 +41,7 @@ function page<K extends string>(
           window.location.reload()
           return new Promise<never>(() => {}) // keep the fallback up until the reload
         }
-        throw err
+        throw new ChunkLoadError(err)
       },
     ),
   )
@@ -58,13 +69,36 @@ export const NotFound = page(() => import('./NotFound'), 'NotFound')
 
 let prefetched = false
 
-/** Fetch every screen's chunk when the browser is idle. Safe to call twice. */
+// Requests made before the service worker controls the page skip its cache,
+// so on a first visit wait for it to take over (it claims clients as soon as
+// it activates). Gives up after a while, e.g. if registration failed.
+function serviceWorkerControlling(timeoutMs = 15_000): Promise<void> {
+  if (!('serviceWorker' in navigator) || navigator.serviceWorker.controller) {
+    return Promise.resolve()
+  }
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      navigator.serviceWorker.removeEventListener('controllerchange', done)
+      resolve()
+    }
+    const timer = setTimeout(done, timeoutMs)
+    navigator.serviceWorker.addEventListener('controllerchange', done)
+  })
+}
+
+/**
+ * Fetch every screen's chunk once the service worker can cache it and the
+ * browser is idle. Safe to call twice.
+ */
 export function prefetchPages(): void {
   if (prefetched) return
   prefetched = true
   const run = () => {
     for (const load of loaders) load().catch(() => {})
   }
-  if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 5000 })
-  else setTimeout(run, 2000)
+  void serviceWorkerControlling().then(() => {
+    if ('requestIdleCallback' in window) window.requestIdleCallback(run, { timeout: 5000 })
+    else setTimeout(run, 2000)
+  })
 }
