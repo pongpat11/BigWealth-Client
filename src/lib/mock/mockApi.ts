@@ -9,9 +9,20 @@ import type { DashboardSummary, MonthCashFlow } from '../dashboard'
 import type { Goal } from '../goals'
 import type { Label } from '../labels'
 import { nextOccurrenceOnOrAfter, todayKey, type RecurringRule } from '../recurring'
-import { goldUnitOf, type Dividend, type DividendList, type Holding, type HoldingDetail, type Portfolio } from '../portfolio'
+import {
+  goldUnitOf,
+  type AssetClass,
+  type Dividend,
+  type DividendList,
+  type Holding,
+  type HoldingDetail,
+  type Portfolio,
+} from '../portfolio'
 import type { Report, ReportRange } from '../reports'
 import type { Transaction, TransactionAccount, TransactionCategory } from '../transactions'
+
+// The mock server has an SEC key, so it prices Thai funds too.
+const MOCK_AUTO_PRICE_CLASSES: AssetClass[] = ['set', 'us', 'fund', 'crypto', 'gold']
 
 const now = () => new Date().toISOString()
 const id = () => Math.random().toString(36).slice(2, 10)
@@ -543,6 +554,7 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
           pct: totalValueTHB > 0 ? (valueTHB / totalValueTHB) * 100 : 0,
         }))
         .sort((a, b) => b.valueTHB - a.valueTHB),
+      autoPriceClasses: MOCK_AUTO_PRICE_CLASSES,
     }
     return portfolio as T
   }
@@ -569,6 +581,7 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       const detail: HoldingDetail = {
         ...h,
         fx: mockFx,
+        autoPriceClasses: MOCK_AUTO_PRICE_CLASSES,
         gainTHB,
         dividends,
         dividendsNetTHB,

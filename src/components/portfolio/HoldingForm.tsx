@@ -38,6 +38,7 @@ export function HoldingForm({
   accounts,
   accountsFailed,
   defaultAccountId,
+  autoPriceClasses = AUTO_PRICE_CLASSES,
   onDone,
   onDelete,
   onClose,
@@ -48,6 +49,8 @@ export function HoldingForm({
   accountsFailed: boolean
   /** Account picked in the page filter, used for new holdings. */
   defaultAccountId?: string
+  /** What the server can price automatically (Thai funds only with an SEC key). */
+  autoPriceClasses?: readonly AssetClass[]
   onDone: () => void
   /** Shown as a delete button when editing. */
   onDelete?: () => void
@@ -74,7 +77,11 @@ export function HoldingForm({
   const [price, setPrice] = useState(initial ? String(initial.price) : '')
   // New SET / US / fund / crypto / gold holdings follow the market unless switched off.
   const [autoPrice, setAutoPrice] = useState(initial ? Boolean(initial.autoPrice) : true)
-  const canAutoPrice = AUTO_PRICE_CLASSES.includes(assetClass)
+  // A holding that already follows the market keeps the switch, so an edit
+  // doesn't turn it off.
+  const canAutoPrice =
+    autoPriceClasses.includes(assetClass) ||
+    (initial?.autoPrice === true && initial.assetClass === assetClass)
   const followsMarket = canAutoPrice && autoPrice
   const [error, setError] = useState<FormError>(null)
   const fieldError = (field: string) => (error?.field === field ? error.message : undefined)

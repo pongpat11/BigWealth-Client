@@ -274,7 +274,21 @@ describe('Portfolio page', () => {
     )
   })
 
+  it('offers fund prices only when the server says it has them', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('฿395,250')
+    await user.click(screen.getByRole('button', { name: /new holding/i }))
+    await user.selectOptions(screen.getByLabelText(/asset class/i), 'fund')
+    expect(screen.queryByRole('checkbox', { name: /update price automatically/i })).toBeNull()
+    expect(screen.getByLabelText(/current price/i)).toBeInTheDocument()
+  })
+
   it('prices a Thai fund from its NAV', async () => {
+    vi.mocked(api.getPortfolio).mockResolvedValue({
+      ...portfolio,
+      autoPriceClasses: ['set', 'us', 'fund', 'crypto', 'gold'],
+    })
     vi.mocked(api.createHolding).mockResolvedValue(ptt)
     const user = userEvent.setup()
     renderPage()

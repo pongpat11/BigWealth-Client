@@ -1,7 +1,8 @@
 import { t } from '@/lib/i18n'
 // Portfolio API client: investment holdings and dividends. Prices are entered
-// by hand, or kept current by the server for SET, US, Thai fund, crypto and gold
-// holdings with autoPrice on (funds from the SEC's daily NAVs). The server converts USD to THB with a daily reference rate.
+// by hand, or kept current by the server for SET, US, crypto and gold holdings
+// with autoPrice on, and Thai funds (the SEC's daily NAVs) when the server has
+// an SEC API key: it lists what it can price in `autoPriceClasses`. The server converts USD to THB with a daily reference rate.
 import { apiFetch } from './api'
 import { getAccessToken } from './auth'
 import type { Currency } from '@/types'
@@ -9,8 +10,8 @@ import type { Currency } from '@/types'
 export const ASSET_CLASSES = ['set', 'us', 'fund', 'crypto', 'gold', 'cash'] as const
 export type AssetClass = (typeof ASSET_CLASSES)[number]
 
-/** Classes the server can price automatically from the market feed. */
-export const AUTO_PRICE_CLASSES: readonly AssetClass[] = ['set', 'us', 'fund', 'crypto', 'gold']
+/** Classes any server can price automatically; it may list more (Thai funds) in `autoPriceClasses`. */
+export const AUTO_PRICE_CLASSES: readonly AssetClass[] = ['set', 'us', 'crypto', 'gold']
 
 /** Labels and chart colours (DESIGN_SPEC §3 categorical palette). */
 export const ASSET_CLASS_META: Record<AssetClass, { label: string; color: string }> = {
@@ -112,6 +113,8 @@ export interface Portfolio {
   totalReturnTHB?: number
   holdings: Holding[]
   allocation: { assetClass: AssetClass; valueTHB: number; pct: number }[]
+  /** Classes this server prices automatically. Absent from older servers. */
+  autoPriceClasses?: AssetClass[]
 }
 
 export interface Dividend {
@@ -138,6 +141,8 @@ export interface DividendInput {
 /** One holding with the dividends it paid and its total return. */
 export interface HoldingDetail extends Holding {
   fx: Fx
+  /** As on Portfolio. */
+  autoPriceClasses?: AssetClass[]
   /** Unrealised gain in THB; null when it can't be converted. */
   gainTHB: number | null
   /** Dividends on this symbol into the holding's account, newest first. */
