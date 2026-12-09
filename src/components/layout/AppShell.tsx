@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { Suspense, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LogOut, MoreHorizontal } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -9,6 +9,8 @@ import { runRecurring } from '@/lib/recurring'
 import { resyncPush } from '@/lib/push'
 import { QuickAddProvider } from '@/components/QuickAdd'
 import { ErrorBoundary } from './ErrorBoundary'
+import { PageFallback } from './PageFallback'
+import { prefetchPages } from '@/pages/lazy'
 import { NavCustomizerProvider, useNavCustomizer } from './NavCustomizer'
 import { OfflineBanner } from './OfflineBanner'
 
@@ -138,6 +140,12 @@ export function AppShell() {
   // show reloads and includes them.
   const [dataVersion, setDataVersion] = useState(0)
 
+  // Once signed in and on screen, fetch the other screens in the background
+  // (production only: offline use needs them in the service worker's cache).
+  useEffect(() => {
+    if (import.meta.env.PROD) prefetchPages()
+  }, [])
+
   useEffect(() => {
     let live = true
     runRecurring()
@@ -201,7 +209,9 @@ export function AppShell() {
             <OfflineBanner />
             {/* Keyed by path so a crashed screen clears when you navigate away. */}
             <ErrorBoundary key={`${pathname}#${dataVersion}`}>
-              <Outlet />
+              <Suspense fallback={<PageFallback />}>
+                <Outlet />
+              </Suspense>
             </ErrorBoundary>
           </main>
         </QuickAddProvider>
