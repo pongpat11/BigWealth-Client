@@ -2,8 +2,9 @@
 // down, dividends received and where savings goals stand.
 
 import { Link } from 'react-router-dom'
-import { Bar, BarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
+import { Bar, BarChart, ReferenceLine, XAxis } from 'recharts'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
+import { ChartFrame, ChartTooltip } from '@/components/ui/ChartFrame'
 import { ProgressBar } from '@/components/ui/ProgressBar'
 import { formatSignedTHB, formatTHB } from '@/lib/format'
 import { goalPlanLine } from '@/lib/goals'
@@ -73,8 +74,7 @@ export function CompositionCard({
           })}
         </ul>
         {months.length > 1 && (
-          <div className="h-40" aria-hidden>
-            <ResponsiveContainer width="100%" height="100%">
+          <ChartFrame className="h-40">
               <BarChart data={data} stackOffset="sign">
                 <XAxis
                   dataKey="label"
@@ -83,16 +83,12 @@ export function CompositionCard({
                   tick={{ fontSize: 11, fill: '#64748b' }}
                 />
                 <ReferenceLine y={0} stroke="#94a3b8" />
-                <Tooltip
-                  formatter={(value) => formatTHB(Math.abs(Number(value)))}
-                  cursor={{ fill: 'rgba(15,23,42,0.04)' }}
-                />
+                <ChartTooltip format={(value) => formatTHB(Math.abs(value))} showNames={false} />
                 {parts.map((p) => (
                   <Bar key={p.key} dataKey={p.key} name={p.label} stackId="wealth" fill={p.color} />
                 ))}
               </BarChart>
-            </ResponsiveContainer>
-          </div>
+          </ChartFrame>
         )}
         {/* Text alternative to the chart. */}
         <table className="sr-only">

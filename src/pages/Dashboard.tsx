@@ -9,11 +9,11 @@ import {
   Pie,
   PieChart,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
 } from 'recharts'
 import { AlertsCard } from '@/components/AlertsCard'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
+import { ChartFrame, ChartTooltip } from '@/components/ui/ChartFrame'
 import { Button } from '@/components/ui/Button'
 import { Icon } from '@/components/ui/Icon'
 import { ApiError } from '@/lib/api'
@@ -260,8 +260,7 @@ export function Dashboard() {
               }
             />
             <CardBody>
-              <div className="h-40">
-                <ResponsiveContainer width="100%" height="100%">
+              <ChartFrame className="h-40">
                   <BarChart
                     data={summary.cashFlow.map((m) => ({ ...m, label: monthLabel(m.month) }))}
                     barGap={2}
@@ -272,16 +271,12 @@ export function Dashboard() {
                       tickLine={false}
                       tick={{ fontSize: 11, fill: '#64748b' }}
                     />
-                    <Tooltip
-                      formatter={(value) => formatTHB(Number(value))}
-                      cursor={{ fill: 'rgba(15,23,42,0.04)' }}
-                    />
+                    <ChartTooltip />
                     {/* token colors: gain / loss */}
-                    <Bar dataKey="income" fill="#10b981" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="expense" fill="#e11d48" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="income" name={t('Income')} fill="#10b981" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="expense" name={t('Expense')} fill="#e11d48" radius={[4, 4, 0, 0]} />
                   </BarChart>
-                </ResponsiveContainer>
-              </div>
+              </ChartFrame>
             </CardBody>
           </Card>
 
