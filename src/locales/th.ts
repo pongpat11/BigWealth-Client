@@ -543,6 +543,7 @@ export const th: Record<string, string> = {
   'Spent / day': 'ใช้เฉลี่ย/วัน',
   'Spent / month': 'ใช้เฉลี่ย/เดือน',
   'Changes are against {from} – {to}.': '% เปลี่ยนแปลงเทียบกับ {from} – {to}',
+  'Tap or hover over the chart to see the numbers.': 'แตะหรือชี้ที่กราฟเพื่อดูตัวเลข',
   'Largest expenses': 'รายจ่ายก้อนใหญ่สุด',
   'Income by category': 'รายรับตามหมวดหมู่',
   'No sub-category': 'ไม่มีหมวดย่อย',

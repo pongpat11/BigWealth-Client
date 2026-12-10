@@ -9,13 +9,12 @@ import {
   BarChart,
   Line,
   LineChart,
-  ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
+import { ChartFrame, ChartTooltip } from '@/components/ui/ChartFrame'
 import { Icon } from '@/components/ui/Icon'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Change } from '@/components/reports/Change'
@@ -732,16 +731,12 @@ function MonthlyCard({
             { value: 'running', label: t('Running total') },
           ]}
         />
-        <div className="h-48" aria-hidden>
-          <ResponsiveContainer width="100%" height="100%">
+        <ChartFrame className="h-48">
             {mode === 'month' ? (
               <BarChart data={data} barGap={1}>
                 <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748b' }} />
                 <YAxis hide />
-                <Tooltip
-                  formatter={(value) => formatTHB(Number(value))}
-                  cursor={{ fill: 'rgba(15,23,42,0.04)' }}
-                />
+                <ChartTooltip />
                 <Bar dataKey="b" name={labelB} fill={PREVIOUS_COLOR} radius={[3, 3, 0, 0]} isAnimationActive={false} />
                 <Bar dataKey="a" name={labelA} fill={color} radius={[3, 3, 0, 0]} isAnimationActive={false} />
               </BarChart>
@@ -749,7 +744,7 @@ function MonthlyCard({
               <LineChart data={data}>
                 <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748b' }} />
                 <YAxis hide />
-                <Tooltip formatter={(value) => formatTHB(Number(value))} />
+                <ChartTooltip barCursor={false} />
                 <Line
                   dataKey="b"
                   name={labelB}
@@ -771,8 +766,7 @@ function MonthlyCard({
                 />
               </LineChart>
             )}
-          </ResponsiveContainer>
-        </div>
+        </ChartFrame>
         <ul className="flex gap-4 text-xs text-[var(--color-muted)]" aria-hidden>
           <li className="flex items-center gap-1.5">
             <span className="size-2 rounded-full" style={{ backgroundColor: color }} />
@@ -965,16 +959,14 @@ function CategoryDetail({
         </p>
       </div>
       {last >= 0 && (
-        <div className="h-24" aria-hidden>
-          <ResponsiveContainer width="100%" height="100%">
+        <ChartFrame className="h-24">
             <BarChart data={data} barGap={0}>
               <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: '#64748b' }} interval={0} />
-              <Tooltip formatter={(value) => formatTHB(Number(value))} cursor={{ fill: 'rgba(15,23,42,0.04)' }} />
+              <ChartTooltip />
               <Bar dataKey="b" name={yearLabel(vs)} fill={PREVIOUS_COLOR} radius={[2, 2, 0, 0]} isAnimationActive={false} />
               <Bar dataKey="a" name={yearLabel(year)} fill={categoryColor(row)} radius={[2, 2, 0, 0]} isAnimationActive={false} />
             </BarChart>
-          </ResponsiveContainer>
-        </div>
+        </ChartFrame>
       )}
       {row.subcategories.length > 0 && (
         <ul className="space-y-1.5">

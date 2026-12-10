@@ -3,8 +3,9 @@
 // (by account, by label) that link through to the matching transactions.
 
 import { Link } from 'react-router-dom'
-import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis } from 'recharts'
+import { Bar, BarChart, XAxis } from 'recharts'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
+import { ChartFrame, ChartTooltip } from '@/components/ui/ChartFrame'
 import { ProgressBar } from '@/components/ui/ProgressBar'
 import { categoryColor } from '@/lib/categoryColor'
 import { formatTHB } from '@/lib/format'
@@ -52,8 +53,7 @@ export function SpendingTrendCard({
     <Card>
       <CardHeader title={t('Spending trend')} />
       <CardBody className="space-y-3">
-        <div className="h-44" aria-hidden>
-          <ResponsiveContainer width="100%" height="100%">
+        <ChartFrame className="h-44">
             <BarChart data={data}>
               <XAxis
                 dataKey="label"
@@ -61,16 +61,12 @@ export function SpendingTrendCard({
                 tickLine={false}
                 tick={{ fontSize: 11, fill: '#64748b' }}
               />
-              <Tooltip
-                formatter={(value) => formatTHB(Number(value))}
-                cursor={{ fill: 'rgba(15,23,42,0.04)' }}
-              />
+              <ChartTooltip showNames={false} />
               {series.map((s) => (
                 <Bar key={s.key} dataKey={s.key} name={s.name} stackId="spend" fill={s.color} />
               ))}
             </BarChart>
-          </ResponsiveContainer>
-        </div>
+        </ChartFrame>
         <ul className="flex flex-wrap gap-x-3 gap-y-1" aria-hidden>
           {series.map((s) => (
             <li key={s.key} className="flex items-center gap-1.5 text-xs text-[var(--color-muted)]">

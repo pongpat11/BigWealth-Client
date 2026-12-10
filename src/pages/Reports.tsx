@@ -7,13 +7,12 @@ import {
   AreaChart,
   Bar,
   BarChart,
-  ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
+import { ChartFrame, ChartTooltip } from '@/components/ui/ChartFrame'
 import { Icon } from '@/components/ui/Icon'
 import { Input } from '@/components/ui/Input'
 import {
@@ -596,8 +595,7 @@ function ReportOverview() {
                 {formatTHB(months[months.length - 1]?.netWorth ?? 0)}
               </p>
               {months.length > 1 && (
-                <div className="h-40" aria-hidden>
-                  <ResponsiveContainer width="100%" height="100%">
+                <ChartFrame className="h-40">
                     <AreaChart data={chartData}>
                       <defs>
                         <linearGradient id="netWorthFill" x1="0" y1="0" x2="0" y2="1">
@@ -613,19 +611,18 @@ function ReportOverview() {
                       />
                       {/* Fit the axis to the data so small changes stay visible. */}
                       <YAxis hide domain={['auto', 'auto']} />
-                      <Tooltip formatter={(value) => formatTHB(Number(value))} />
+                      <ChartTooltip barCursor={false} showNames={false} />
                       <Area
                         type="monotone"
                         dataKey="netWorth"
-                        name="Net worth"
+                        name={t('Net worth')}
                         stroke="#10b981"
                         strokeWidth={2}
                         fill="url(#netWorthFill)"
                         isAnimationActive={false}
                       />
                     </AreaChart>
-                  </ResponsiveContainer>
-                </div>
+                </ChartFrame>
               )}
               <p className="text-xs text-[var(--color-muted)]">
                 {t("Month-end figures, worked back from today's balances using your recorded transactions.")}
@@ -787,8 +784,7 @@ function ReportOverview() {
             <Card>
               <CardHeader title={t('Income vs expense')} />
               <CardBody>
-                <div className="h-44" aria-hidden>
-                  <ResponsiveContainer width="100%" height="100%">
+                <ChartFrame className="h-44">
                     <BarChart data={chartData} barGap={2}>
                       <XAxis
                         dataKey="label"
@@ -796,15 +792,11 @@ function ReportOverview() {
                         tickLine={false}
                         tick={{ fontSize: 11, fill: '#64748b' }}
                       />
-                      <Tooltip
-                        formatter={(value) => formatTHB(Number(value))}
-                        cursor={{ fill: 'rgba(15,23,42,0.04)' }}
-                      />
-                      <Bar dataKey="income" name="Income" fill="#10b981" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="expense" name="Expense" fill="#e11d48" radius={[4, 4, 0, 0]} />
+                      <ChartTooltip />
+                      <Bar dataKey="income" name={t('Income')} fill="#10b981" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="expense" name={t('Expense')} fill="#e11d48" radius={[4, 4, 0, 0]} />
                     </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                </ChartFrame>
                 {/* Text alternative to the chart. */}
                 <table className="sr-only">
                   <caption>{t('Income and expense by month')}</caption>
