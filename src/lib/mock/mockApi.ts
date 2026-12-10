@@ -57,7 +57,7 @@ let labels: Label[] = [
 type StoredAccount = Omit<Account, 'currentBalance' | 'cashBalance' | 'holdingsValue'>
 
 let accounts: StoredAccount[] = [
-  { id: 'kbank', name: 'KBank Savings', institution: 'Kasikornbank', type: 'bank', currency: 'THB', balance: 285_400, createdAt: daysAgo(120) },
+  { id: 'kbank', name: 'KBank Savings', institution: 'Kasikornbank', type: 'bank', currency: 'THB', balance: 285_400, color: '#10b981', createdAt: daysAgo(120) },
   { id: 'scb', name: 'SCB Current', institution: 'Siam Commercial', type: 'bank', currency: 'THB', balance: 64_200, createdAt: daysAgo(118) },
   { id: 'cash', name: 'Cash Wallet', institution: null, type: 'cash', currency: 'THB', balance: 5_800, createdAt: daysAgo(110) },
   // Investment balances are uninvested cash; linked holdings add to the value.
@@ -70,6 +70,24 @@ let accounts: StoredAccount[] = [
   { id: 'car', name: 'Car Loan', institution: 'TTB', type: 'debt', currency: 'THB', balance: 285_000, interestRate: 3.2, minPayment: 8_900, originalAmount: 480_000, createdAt: daysAgo(95) },
   { id: 'student', name: 'Student Loan (กยศ.)', institution: null, type: 'debt', currency: 'THB', balance: 84_000, interestRate: 1, minPayment: 1_500, originalAmount: 120_000, createdAt: daysAgo(94) },
 ]
+
+const TYPE_ORDER: Account['type'][] = ['cash', 'bank', 'investment', 'debt']
+
+/** Like the server: by type, then sortOrder, then createdAt. */
+function sortedAccounts(): StoredAccount[] {
+  return [...accounts].sort(
+    (a, b) =>
+      TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type) ||
+      (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+      a.createdAt.localeCompare(b.createdAt),
+  )
+}
+
+/** One past the highest sortOrder among accounts of a type. */
+function nextSortOrder(type: Account['type']): number {
+  const orders = accounts.filter((a) => a.type === type).map((a) => a.sortOrder ?? 0)
+  return orders.length ? Math.max(...orders) + 1 : 0
+}
 
 function txCategory(catId: string | null): TransactionCategory | null {
   const c = categories.find((x) => x.id === catId)
@@ -399,7 +417,15 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
 
   // Accounts ----------------------------------------------------------------
   if (resource === 'accounts') {
-    if (method === 'GET') return { items: accounts.map(withCurrentBalance) } as T
+    if (method === 'GET') return { items: sortedAccounts().map(withCurrentBalance) } as T
+    if (method === 'PUT' && param === 'order') {
+      const ids = (body?.ids as string[] | undefined) ?? []
+      if (!ids.length || ids.some((x) => !accounts.some((a) => a.id === x))) {
+        throw new ApiError(400, 'Invalid account')
+      }
+      accounts = accounts.map((a) => (ids.includes(a.id) ? { ...a, sortOrder: ids.indexOf(a.id) } : a))
+      return { items: sortedAccounts().map(withCurrentBalance) } as T
+    }
     if (method === 'POST') {
       const a: StoredAccount = {
         id: id(),
@@ -415,6 +441,8 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         creditLimit: (body?.creditLimit as number | null) ?? null,
         statementDay: (body?.statementDay as number | null) ?? null,
         dueDay: (body?.dueDay as number | null) ?? null,
+        color: (body?.color as string | null) ?? null,
+        sortOrder: nextSortOrder(body?.type as Account['type']),
         createdAt: now(),
       }
       accounts = [...accounts, a]
@@ -437,7 +465,12 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         ...(body?.institution !== undefined && {
           institution: String(body.institution).trim() ? String(body.institution) : null,
         }),
-        ...(body?.type !== undefined && { type: body.type as Account['type'] }),
+        ...(body?.type !== undefined &&
+          body.type !== acc.type && {
+            type: body.type as Account['type'],
+            sortOrder: nextSortOrder(body.type as Account['type']),
+          }),
+        ...(body?.color !== undefined && { color: body.color as string | null }),
         ...(body?.currency !== undefined && { currency: body.currency as Account['currency'] }),
         ...(body?.balance !== undefined && { balance: Number(body.balance) }),
         ...(body?.interestRate !== undefined && { interestRate: body.interestRate as number | null }),

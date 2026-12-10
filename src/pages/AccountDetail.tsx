@@ -22,7 +22,7 @@ import {
 } from '@/lib/transactions'
 import { ACCOUNT_TYPES, formatMoney } from '@/lib/accountMeta'
 import { t } from '@/lib/i18n'
-import { AccountForm } from './Accounts'
+import { AccountChip, AccountForm } from './Accounts'
 
 const PAGE_SIZE = 30
 
@@ -338,7 +338,8 @@ function AccountDetailView({ id }: { id: string }) {
       {back}
 
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+        <AccountChip account={account} size={40} />
+        <div className="min-w-0 flex-1">
           <h1 className="truncate text-2xl font-bold tracking-tight text-[var(--color-ink)]">
             {account.name}
           </h1>

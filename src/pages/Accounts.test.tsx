@@ -10,6 +10,7 @@ vi.mock('@/lib/accounts', () => ({
   createAccount: vi.fn(),
   updateAccount: vi.fn(),
   deleteAccount: vi.fn(),
+  reorderAccounts: vi.fn(),
 }))
 
 const savings = {
@@ -98,6 +99,7 @@ describe('Accounts page', () => {
     await user.type(screen.getByLabelText(/^name$/i), 'Bangkok Bank')
     await user.type(screen.getByLabelText(/institution/i), 'BBL')
     await user.type(screen.getByLabelText(/starting balance/i), '1000')
+    await user.click(screen.getByRole('button', { name: /^blue$/i }))
     await user.click(screen.getByRole('button', { name: /add account/i }))
 
     await waitFor(() =>
@@ -107,6 +109,7 @@ describe('Accounts page', () => {
         institution: 'BBL',
         currency: 'THB',
         balance: 1000,
+        color: '#3b82f6',
       }),
     )
     expect(await screen.findByText('Bangkok Bank')).toBeInTheDocument()
@@ -159,5 +162,54 @@ describe('Accounts page', () => {
     await user.click(screen.getByRole('button', { name: /undo/i }))
     expect(await screen.findByText('Wallet')).toBeInTheDocument()
     expect(api.deleteAccount).not.toHaveBeenCalled()
+  })
+
+  describe('reorder', () => {
+    const kbank = { ...savings, id: 'a4', name: 'KBank', createdAt: '2026-07-02T00:00:00.000Z' }
+
+    const names = () =>
+      screen.getAllByText(/^(SCB Savings|KBank|Wallet)$/).map((el) => el.textContent)
+
+    it('moves an account within its group and saves the group order', async () => {
+      vi.mocked(api.listAccounts).mockResolvedValue([wallet, savings, kbank])
+      vi.mocked(api.reorderAccounts).mockResolvedValue([wallet, kbank, savings])
+      const user = userEvent.setup()
+      render(<Accounts />, { wrapper: MemoryRouter })
+      await screen.findByText('KBank')
+
+      await user.click(screen.getByRole('button', { name: /reorder/i }))
+      // Edit/delete give way to move buttons; first/last can't go further.
+      expect(screen.queryByRole('button', { name: /edit kbank/i })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /move scb savings up/i })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /move kbank down/i })).toBeDisabled()
+
+      await user.click(screen.getByRole('button', { name: /move kbank up/i }))
+      expect(api.reorderAccounts).toHaveBeenCalledWith(['a4', 'a1'])
+      await waitFor(() => expect(names()).toEqual(['Wallet', 'KBank', 'SCB Savings']))
+
+      await user.click(screen.getByRole('button', { name: /done/i }))
+      expect(screen.getByRole('button', { name: /edit kbank/i })).toBeInTheDocument()
+    })
+
+    it('puts the old order back when saving fails', async () => {
+      vi.mocked(api.listAccounts).mockResolvedValue([savings, kbank])
+      vi.mocked(api.reorderAccounts).mockRejectedValue(new Error('offline'))
+      const user = userEvent.setup()
+      render(<Accounts />, { wrapper: MemoryRouter })
+      await screen.findByText('KBank')
+
+      await user.click(screen.getByRole('button', { name: /reorder/i }))
+      await user.click(screen.getByRole('button', { name: /move scb savings down/i }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/could not save the order/i)
+      expect(names()).toEqual(['SCB Savings', 'KBank'])
+    })
+
+    it('hides Reorder with fewer than two accounts', async () => {
+      vi.mocked(api.listAccounts).mockResolvedValue([wallet])
+      render(<Accounts />, { wrapper: MemoryRouter })
+      await screen.findByText('Wallet')
+      expect(screen.queryByRole('button', { name: /reorder/i })).not.toBeInTheDocument()
+    })
   })
 })
