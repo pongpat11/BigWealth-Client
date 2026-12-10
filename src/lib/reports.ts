@@ -99,6 +99,8 @@ export interface ReportAccount {
   accountId: string | null
   name: string | null
   type: string | null
+  /** The account's chosen colour; null or absent when none (older servers). */
+  color?: string | null
   amount: number
 }
 

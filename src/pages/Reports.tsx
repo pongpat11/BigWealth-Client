@@ -32,6 +32,7 @@ import { Change } from '@/components/reports/Change'
 import { YearCompare } from '@/components/reports/YearCompare'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { ApiError } from '@/lib/api'
+import { accountColor } from '@/lib/accountMeta'
 import { formatDate, formatSignedTHB, formatTHB } from '@/lib/format'
 import { dateLocale, t } from '@/lib/i18n'
 import {
@@ -90,8 +91,6 @@ function dateRangeLabel(from: string, to: string): string {
   return `${formatDate(from)} – ${formatDate(to)}`
 }
 
-/** Bar colours for accounts, which have no colour of their own. */
-const ACCOUNT_COLORS = ['#3b82f6', '#14b8a6', '#8b5cf6', '#f97316', '#ec4899', '#84cc16']
 
 /** Average days in a month, to turn a daily average into a monthly one. */
 const DAYS_PER_MONTH = 365.25 / 12
@@ -735,11 +734,11 @@ function ReportOverview() {
             <AmountListCard
               title={t('Spending by account')}
               total={report.totalExpense}
-              items={report.spendingByAccount.map((a, i) => ({
+              items={report.spendingByAccount.map((a) => ({
                 key: a.accountId ?? 'none',
                 name: a.name ?? t('No account'),
                 amount: a.amount,
-                color: a.accountId ? ACCOUNT_COLORS[i % ACCOUNT_COLORS.length] : NO_CATEGORY_COLOR,
+                color: a.accountId ? accountColor({ id: a.accountId, color: a.color }) : NO_CATEGORY_COLOR,
                 href: a.accountId
                   ? transactionsLink(report, { type: 'expense', account: a.accountId })
                   : undefined,

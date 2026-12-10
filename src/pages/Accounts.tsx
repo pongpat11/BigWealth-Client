@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Landmark, Pencil, Plus } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Landmark, Pencil, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { ColorSwatches } from '@/components/ui/ColorSwatches'
 import { Card, CardBody } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { PageHeader } from '@/components/ui/PageHeader'
@@ -14,13 +15,14 @@ import {
   createAccount,
   deleteAccount,
   listAccounts,
+  reorderAccounts,
   updateAccount,
   type Account,
   type AccountType,
 } from '@/lib/accounts'
 import type { Currency } from '@/types'
 
-import { ACCOUNT_TYPES, formatMoney } from '@/lib/accountMeta'
+import { ACCOUNT_TYPES, accountColor, formatMoney } from '@/lib/accountMeta'
 import { t } from '@/lib/i18n'
 
 const CURRENCIES: Currency[] = ['THB', 'USD']
@@ -53,6 +55,8 @@ export function AccountForm({
   const [balance, setBalance] = useState(
     initial ? String(initial.balance) : '',
   )
+  // null = not picked: the account shows its auto colour (see accountColor).
+  const [color, setColor] = useState<string | null>(initial?.color ?? null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -75,6 +79,7 @@ export function AccountForm({
       institution: institution.trim(),
       currency,
       balance: parsed,
+      color,
     }
     try {
       const saved = initial
@@ -172,6 +177,16 @@ export function AccountForm({
             </div>
           </div>
 
+          <div className="space-y-2">
+            <p className="text-[13px] font-medium text-[var(--color-muted)]">{t('Colour')}</p>
+            <ColorSwatches
+              value={color ?? ''}
+              onPick={setColor}
+              onClear={() => setColor(null)}
+              autoColor={initial ? accountColor({ id: initial.id }) : undefined}
+            />
+          </div>
+
           {type === 'investment' && (
             <p className="text-xs text-[var(--color-muted)]">
               {t('Only the uninvested cash. Holdings linked to this account in Portfolio are added to its value.')}
@@ -201,20 +216,73 @@ export function AccountForm({
   )
 }
 
+/** Round chip in the account's colour with its type icon. */
+export function AccountChip({ account, size = 32 }: { account: Account; size?: number }) {
+  const color = accountColor(account)
+  const IconCmp = ACCOUNT_TYPES.find((x) => x.value === account.type)?.icon ?? Landmark
+  return (
+    <span
+      className="flex shrink-0 items-center justify-center rounded-full"
+      style={{ width: size, height: size, backgroundColor: color + '20', color }}
+      aria-hidden
+    >
+      <IconCmp size={Math.round(size / 2)} />
+    </span>
+  )
+}
+
+const moveButtonClass =
+  'flex size-10 items-center justify-center rounded-xl text-[var(--color-muted)] hover:text-[var(--color-ink)] disabled:opacity-30 disabled:hover:text-[var(--color-muted)]'
+
 function AccountRow({
   account,
   onEdit,
   onDelete,
+  reorder,
 }: {
   account: Account
   onEdit: () => void
   onDelete: () => void
+  /** Set in reorder mode: show move buttons instead of edit/delete. */
+  reorder?: { onUp?: () => void; onDown?: () => void; disabled: boolean }
 }) {
   const isDebt = account.type === 'debt'
   const shown = isDebt ? -account.currentBalance : account.currentBalance
 
+  if (reorder) {
+    return (
+      <div className="flex items-center justify-between gap-3 py-2">
+        <AccountChip account={account} />
+        <p className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--color-ink)]">
+          {account.name}
+        </p>
+        <div className="-mr-2 flex shrink-0 items-center">
+          <button
+            type="button"
+            onClick={reorder.onUp}
+            disabled={reorder.disabled || !reorder.onUp}
+            aria-label={t('Move {name} up', { name: account.name })}
+            className={moveButtonClass}
+          >
+            <ArrowUp size={16} aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={reorder.onDown}
+            disabled={reorder.disabled || !reorder.onDown}
+            aria-label={t('Move {name} down', { name: account.name })}
+            className={moveButtonClass}
+          >
+            <ArrowDown size={16} aria-hidden />
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="flex items-center justify-between gap-3 py-3">
+      <AccountChip account={account} />
       <Link to={`/accounts/${account.id}`} className="min-w-0 flex-1 text-left">
         <p className="truncate text-sm font-semibold text-[var(--color-ink)]">
           {account.name}
@@ -255,6 +323,9 @@ export function Accounts() {
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [reordering, setReordering] = useState(false)
+  const [savingOrder, setSavingOrder] = useState(false)
+  const [orderError, setOrderError] = useState<string | null>(null)
   const undoable = useUndoableDelete()
 
   // The detail screen deletes by coming back here with the account id in
@@ -303,12 +374,48 @@ export function Accounts() {
     })).filter((g) => g.accounts.length > 0)
   }, [items])
 
+  /** Swap an account with its neighbour in its type group, then save the group's order. */
+  async function move(group: Account[], index: number, by: -1 | 1) {
+    const to = index + by
+    if (to < 0 || to >= group.length || !items) return
+    const ids = group.map((a) => a.id)
+    ;[ids[index], ids[to]] = [ids[to], ids[index]]
+    // Put the group's accounts back in the slots they held, in the given
+    // order. Applied to the current list rather than replacing it with the
+    // server's reply, which would bring back an account whose delete is still
+    // waiting out its Undo window.
+    const arrange = (order: string[]) => (list: Account[] | null) => {
+      if (!list) return list
+      const byId = new Map(list.map((a) => [a.id, a]))
+      const slots = new Set(order.filter((x) => byId.has(x)))
+      const queue = order.filter((x) => slots.has(x))
+      let next = 0
+      return list.map((a) => (slots.has(a.id) ? byId.get(queue[next++])! : a))
+    }
+    const previous = group.map((a) => a.id)
+    setItems(arrange(ids))
+    setOrderError(null)
+    setSavingOrder(true)
+    try {
+      await reorderAccounts(ids)
+    } catch (err) {
+      setItems(arrange(previous))
+      setOrderError(err instanceof ApiError ? err.message : t('Could not save the order. Try again.'))
+    } finally {
+      setSavingOrder(false)
+    }
+  }
+
   function upsert(saved: Account) {
     setItems((prev) => {
       const list = prev ?? []
-      return list.some((a) => a.id === saved.id)
-        ? list.map((a) => (a.id === saved.id ? saved : a))
-        : [...list, saved]
+      const old = list.find((a) => a.id === saved.id)
+      // The server puts an account that changes type at the end of its new
+      // group, so move it to the end here too.
+      if (!old || old.type !== saved.type) {
+        return [...list.filter((a) => a.id !== saved.id), saved]
+      }
+      return list.map((a) => (a.id === saved.id ? saved : a))
     })
   }
 
@@ -326,6 +433,9 @@ export function Accounts() {
   }
 
   const editingAccount = items?.find((a) => a.id === editingId)
+  // Order is kept per type group, so there's only something to reorder when a
+  // group holds two or more accounts.
+  const canReorder = grouped.some((g) => g.accounts.length > 1)
 
   return (
     <div className="space-y-4">
@@ -333,16 +443,39 @@ export function Accounts() {
         title={t('Accounts')}
         subtitle={t('Cash, bank, investments & debts')}
         action={
-          <Button
-            size="sm"
-            onClick={() => {
-              setAdding((v) => !v)
-              setEditingId(null)
-            }}
-          >
-            <Plus size={16} aria-hidden />
-            {t('New')}
-          </Button>
+          reordering ? (
+            <Button size="sm" onClick={() => setReordering(false)}>
+              {t('Done')}
+            </Button>
+          ) : (
+            <div className="flex items-center gap-2">
+              {canReorder && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setReordering(true)
+                    setAdding(false)
+                    setEditingId(null)
+                    setOrderError(null)
+                  }}
+                >
+                  <ArrowUpDown size={16} aria-hidden />
+                  {t('Reorder')}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                onClick={() => {
+                  setAdding((v) => !v)
+                  setEditingId(null)
+                }}
+              >
+                <Plus size={16} aria-hidden />
+                {t('New')}
+              </Button>
+            </div>
+          )
         }
       />
 
@@ -422,6 +555,12 @@ export function Accounts() {
         </Card>
       )}
 
+      {reordering && orderError && (
+        <p role="alert" className="rounded-xl bg-rose-500/10 px-3 py-2 text-sm text-[var(--color-loss)]">
+          {orderError}
+        </p>
+      )}
+
       {grouped.map((group) => {
         const GroupIcon = group.icon
         return (
@@ -434,10 +573,22 @@ export function Accounts() {
             </div>
             <Card>
               <CardBody className="divide-y divide-[var(--color-line)] p-0 px-4">
-                {group.accounts.map((account) => (
+                {group.accounts.map((account, index) => (
                   <AccountRow
                     key={account.id}
                     account={account}
+                    reorder={
+                      reordering
+                        ? {
+                            onUp: index > 0 ? () => move(group.accounts, index, -1) : undefined,
+                            onDown:
+                              index < group.accounts.length - 1
+                                ? () => move(group.accounts, index, 1)
+                                : undefined,
+                            disabled: savingOrder,
+                          }
+                        : undefined
+                    }
                     onEdit={() => {
                       setEditingId(account.id)
                       setAdding(false)

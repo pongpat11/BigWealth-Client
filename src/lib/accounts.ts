@@ -34,6 +34,10 @@ export interface Account {
   dueDay?: number | null // 1-31
   /** Debts: when the latest payment came in (ISO), or null. Server-computed. */
   lastPaymentAt?: string | null
+  /** "#rrggbb" the user picked, or null (see accountColor). Absent from older servers. */
+  color?: string | null
+  /** Position within its type group; the server already returns accounts in order. */
+  sortOrder?: number
   createdAt: string
 }
 
@@ -50,6 +54,8 @@ export interface NewAccount {
   creditLimit?: number | null
   statementDay?: number | null
   dueDay?: number | null
+  /** "#rrggbb"; null clears it. */
+  color?: string | null
 }
 
 export interface AccountEdit {
@@ -65,6 +71,8 @@ export interface AccountEdit {
   creditLimit?: number | null
   statementDay?: number | null
   dueDay?: number | null
+  /** "#rrggbb"; null clears it. */
+  color?: string | null
 }
 
 function auth() {
@@ -86,4 +94,17 @@ export async function updateAccount(id: string, input: AccountEdit): Promise<Acc
 
 export async function deleteAccount(id: string): Promise<void> {
   await apiFetch<void>(`/accounts/${id}`, { method: 'DELETE', ...auth() })
+}
+
+/**
+ * Save the order of a group of accounts: each id gets its index as its
+ * position. Returns every account, in the new order.
+ */
+export async function reorderAccounts(ids: string[]): Promise<Account[]> {
+  const { items } = await apiFetch<{ items: Account[] }>('/accounts/order', {
+    method: 'PUT',
+    body: { ids },
+    ...auth(),
+  })
+  return items
 }
