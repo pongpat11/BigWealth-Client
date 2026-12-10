@@ -484,6 +484,7 @@ function ReportOverview() {
             <Input
               id="report-from"
               type="date"
+              placeholder={t('Pick a date')}
               label={t('From')}
               value={from}
               min={minFrom}
@@ -493,6 +494,7 @@ function ReportOverview() {
             <Input
               id="report-to"
               type="date"
+              placeholder={t('Pick a date')}
               label={t('To')}
               value={to}
               min={from || undefined}

@@ -72,6 +72,30 @@ body {
   overscroll-behavior-y: none;
 }
 
+/* .date-field (DateInput in components/ui/Input.tsx): a date input that fits a
+   half-width column. Native date inputs have a built-in minimum width (iOS
+   Safari's ignores w-full, so the Transactions filter's From/To overflowed the
+   card); dropping the native appearance and min-width lets it shrink in every
+   browser. iOS would then centre the value and show nothing when empty, so the
+   value is left-aligned and, while empty and not being edited, the native text
+   is hidden under DateInput's own placeholder. */
+@layer components {
+  .date-field {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+  }
+  .date-field::-webkit-date-and-time-value {
+    text-align: left;
+  }
+  .date-field[data-empty]:not(:focus) {
+    color: transparent;
+  }
+  .date-field[data-empty]:not(:focus)::-webkit-datetime-edit {
+    color: transparent;
+  }
+}
+
 /* Tabular numerals for money figures */
 .tnum {
   font-variant-numeric: tabular-nums;

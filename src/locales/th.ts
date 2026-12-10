@@ -479,6 +479,8 @@ export const th: Record<string, string> = {
   Repeats: 'ความถี่',
   Starts: 'เริ่ม',
   'Ends (optional)': 'สิ้นสุด (ไม่บังคับ)',
+  'No end date': 'ไม่มีวันสิ้นสุด',
+  'Pick a date': 'เลือกวันที่',
   "First entry: {date}. Past dates aren't filled in.": 'รายการแรก: {date} จะไม่ย้อนบันทึกวันที่ผ่านมาแล้ว',
   "Next entry: {date}. Past dates aren't filled in.": 'รายการถัดไป: {date} จะไม่ย้อนบันทึกวันที่ผ่านมาแล้ว',
   'Note (optional)': 'บันทึกช่วยจำ (ไม่บังคับ)',
