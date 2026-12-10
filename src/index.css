@@ -72,6 +72,32 @@ body {
   overscroll-behavior-y: none;
 }
 
+/* Date/time inputs: iOS Safari gives them a built-in minimum width that
+   ignores w-full, so two side by side overflow their card (the Transactions
+   filter's From/To). Let them shrink, and keep the value left-aligned and the
+   empty field full height, as on the other inputs. */
+@layer base {
+  input[type='date'],
+  input[type='time'],
+  input[type='datetime-local'],
+  input[type='month'] {
+    min-width: 0;
+  }
+  @supports (-webkit-touch-callout: none) {
+    input[type='date'],
+    input[type='time'],
+    input[type='datetime-local'],
+    input[type='month'] {
+      -webkit-appearance: none;
+      appearance: none;
+    }
+  }
+  ::-webkit-date-and-time-value {
+    text-align: left;
+    min-height: 1.5em;
+  }
+}
+
 /* Tabular numerals for money figures */
 .tnum {
   font-variant-numeric: tabular-nums;

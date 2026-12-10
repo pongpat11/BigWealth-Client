@@ -1081,7 +1081,7 @@ export function Transactions() {
                   </select>
                 </div>
               )}
-              <div className="flex flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col gap-1.5">
                 <label htmlFor="filter-from" className="text-[13px] font-medium text-[var(--color-muted)]">
                   {t('From')}
                 </label>
@@ -1094,7 +1094,7 @@ export function Transactions() {
                   className={selectClass}
                 />
               </div>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col gap-1.5">
                 <label htmlFor="filter-to" className="text-[13px] font-medium text-[var(--color-muted)]">
                   {t('To')}
                 </label>
