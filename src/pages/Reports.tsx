@@ -611,7 +611,7 @@ function ReportOverview() {
                       />
                       {/* Fit the axis to the data so small changes stay visible. */}
                       <YAxis hide domain={['auto', 'auto']} />
-                      <ChartTooltip cursor={false} showNames={false} />
+                      <ChartTooltip barCursor={false} showNames={false} />
                       <Area
                         type="monotone"
                         dataKey="netWorth"

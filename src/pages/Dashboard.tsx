@@ -277,6 +277,26 @@ export function Dashboard() {
                     <Bar dataKey="expense" name={t('Expense')} fill="#e11d48" radius={[4, 4, 0, 0]} />
                   </BarChart>
               </ChartFrame>
+              {/* Text alternative to the chart. */}
+              <table className="sr-only">
+                <caption>{t('Income and expense by month')}</caption>
+                <thead>
+                  <tr>
+                    <th>{t('Month')}</th>
+                    <th>{t('Income')}</th>
+                    <th>{t('Expense')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summary.cashFlow.map((m) => (
+                    <tr key={m.month}>
+                      <td>{monthLabel(m.month)}</td>
+                      <td>{formatTHB(m.income)}</td>
+                      <td>{formatTHB(m.expense)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </CardBody>
           </Card>
 

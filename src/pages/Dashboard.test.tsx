@@ -96,8 +96,14 @@ describe('Dashboard', () => {
 
   it('shows the net worth hero from the summary API', async () => {
     renderDashboard()
-    expect(await screen.findByText('฿40,000')).toBeInTheDocument()
+    expect(await screen.findByText('฿40,000', { selector: 'p' })).toBeInTheDocument()
     expect(screen.getByText(/net worth/i)).toBeInTheDocument()
+  })
+
+  it('gives the cash flow chart a text alternative', async () => {
+    renderDashboard()
+    const table = (await screen.findByText('Income and expense by month')).closest('table')!
+    expect(table.querySelectorAll('tbody tr').length).toBeGreaterThan(0)
   })
 
   it('greets the signed-in user by name', async () => {

@@ -744,7 +744,7 @@ function MonthlyCard({
               <LineChart data={data}>
                 <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fontSize: 11, fill: '#64748b' }} />
                 <YAxis hide />
-                <ChartTooltip cursor={false} />
+                <ChartTooltip barCursor={false} />
                 <Line
                   dataKey="b"
                   name={labelB}
