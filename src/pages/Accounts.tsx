@@ -179,7 +179,12 @@ export function AccountForm({
 
           <div className="space-y-2">
             <p className="text-[13px] font-medium text-[var(--color-muted)]">{t('Colour')}</p>
-            <ColorSwatches value={color ?? ''} onPick={setColor} />
+            <ColorSwatches
+              value={color ?? ''}
+              onPick={setColor}
+              onClear={() => setColor(null)}
+              autoColor={initial ? accountColor({ id: initial.id }) : undefined}
+            />
           </div>
 
           {type === 'investment' && (
@@ -375,19 +380,26 @@ export function Accounts() {
     if (to < 0 || to >= group.length || !items) return
     const ids = group.map((a) => a.id)
     ;[ids[index], ids[to]] = [ids[to], ids[index]]
-    const before = items
-    // Show the new order straight away: put the group's accounts back in the
-    // slots they held, in their new order.
-    const byId = new Map(items.map((a) => [a.id, a]))
-    const slots = new Set(ids)
-    let next = 0
-    setItems(items.map((a) => (slots.has(a.id) ? byId.get(ids[next++])! : a)))
+    // Put the group's accounts back in the slots they held, in the given
+    // order. Applied to the current list rather than replacing it with the
+    // server's reply, which would bring back an account whose delete is still
+    // waiting out its Undo window.
+    const arrange = (order: string[]) => (list: Account[] | null) => {
+      if (!list) return list
+      const byId = new Map(list.map((a) => [a.id, a]))
+      const slots = new Set(order.filter((x) => byId.has(x)))
+      const queue = order.filter((x) => slots.has(x))
+      let next = 0
+      return list.map((a) => (slots.has(a.id) ? byId.get(queue[next++])! : a))
+    }
+    const previous = group.map((a) => a.id)
+    setItems(arrange(ids))
     setOrderError(null)
     setSavingOrder(true)
     try {
-      setItems(await reorderAccounts(ids))
+      await reorderAccounts(ids)
     } catch (err) {
-      setItems(before)
+      setItems(arrange(previous))
       setOrderError(err instanceof ApiError ? err.message : t('Could not save the order. Try again.'))
     } finally {
       setSavingOrder(false)
@@ -397,9 +409,13 @@ export function Accounts() {
   function upsert(saved: Account) {
     setItems((prev) => {
       const list = prev ?? []
-      return list.some((a) => a.id === saved.id)
-        ? list.map((a) => (a.id === saved.id ? saved : a))
-        : [...list, saved]
+      const old = list.find((a) => a.id === saved.id)
+      // The server puts an account that changes type at the end of its new
+      // group, so move it to the end here too.
+      if (!old || old.type !== saved.type) {
+        return [...list.filter((a) => a.id !== saved.id), saved]
+      }
+      return list.map((a) => (a.id === saved.id ? saved : a))
     })
   }
 
@@ -417,6 +433,9 @@ export function Accounts() {
   }
 
   const editingAccount = items?.find((a) => a.id === editingId)
+  // Order is kept per type group, so there's only something to reorder when a
+  // group holds two or more accounts.
+  const canReorder = grouped.some((g) => g.accounts.length > 1)
 
   return (
     <div className="space-y-4">
@@ -430,7 +449,7 @@ export function Accounts() {
             </Button>
           ) : (
             <div className="flex items-center gap-2">
-              {(items?.length ?? 0) > 1 && (
+              {canReorder && (
                 <Button
                   size="sm"
                   variant="secondary"

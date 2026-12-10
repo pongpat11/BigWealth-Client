@@ -162,6 +162,7 @@ export const th: Record<string, string> = {
   'Minimum payment': 'ยอดผ่อนขั้นต่ำ',
   'Edit account': 'แก้ไขบัญชี',
   Reorder: 'จัดเรียง',
+  'Auto colour': 'สีอัตโนมัติ',
   'Move {name} up': 'เลื่อน {name} ขึ้น',
   'Move {name} down': 'เลื่อน {name} ลง',
   'Could not save the order. Try again.': 'บันทึกลำดับไม่ได้ ลองอีกครั้ง',

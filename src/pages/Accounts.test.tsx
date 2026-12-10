@@ -168,7 +168,7 @@ describe('Accounts page', () => {
     const kbank = { ...savings, id: 'a4', name: 'KBank', createdAt: '2026-07-02T00:00:00.000Z' }
 
     const names = () =>
-      screen.getAllByText(/^(SCB Savings|KBank|Wallet)$/).map((el) => el.textContent)
+      screen.getAllByText(/^(SCB Savings|KBank|Wallet|TTB)$/).map((el) => el.textContent)
 
     it('moves an account within its group and saves the group order', async () => {
       vi.mocked(api.listAccounts).mockResolvedValue([wallet, savings, kbank])
@@ -205,11 +205,62 @@ describe('Accounts page', () => {
       expect(names()).toEqual(['SCB Savings', 'KBank'])
     })
 
-    it('hides Reorder with fewer than two accounts', async () => {
-      vi.mocked(api.listAccounts).mockResolvedValue([wallet])
+    it('hides Reorder when no type group has two accounts', async () => {
+      vi.mocked(api.listAccounts).mockResolvedValue([wallet, savings])
       render(<Accounts />, { wrapper: MemoryRouter })
       await screen.findByText('Wallet')
       expect(screen.queryByRole('button', { name: /reorder/i })).not.toBeInTheDocument()
     })
+
+    it("doesn't bring back an account whose delete is waiting to be undone", async () => {
+      const third = { ...savings, id: 'a5', name: 'TTB', createdAt: '2026-07-03T00:00:00.000Z' }
+      vi.mocked(api.listAccounts).mockResolvedValue([savings, kbank, third])
+      // The server still has all three until the undo window ends.
+      vi.mocked(api.reorderAccounts).mockResolvedValue([kbank, savings, third])
+      const user = userEvent.setup()
+      render(<Accounts />, { wrapper: MemoryRouter })
+      await screen.findByText('TTB')
+
+      await user.click(screen.getByRole('button', { name: 'Delete TTB' }))
+      await user.click(screen.getByRole('button', { name: /reorder/i }))
+      await user.click(screen.getByRole('button', { name: /move kbank up/i }))
+
+      await waitFor(() => expect(api.reorderAccounts).toHaveBeenCalledWith(['a4', 'a1']))
+      expect(screen.queryByText('TTB')).not.toBeInTheDocument()
+      expect(names()).toEqual(['KBank', 'SCB Savings'])
+    })
+
+    it('moves an account to the end of its new group when its type changes', async () => {
+      vi.mocked(api.listAccounts).mockResolvedValue([wallet, savings, kbank])
+      vi.mocked(api.updateAccount).mockResolvedValue({ ...wallet, type: 'bank' })
+      const user = userEvent.setup()
+      render(<Accounts />, { wrapper: MemoryRouter })
+      await screen.findByText('Wallet')
+
+      await user.click(screen.getByRole('button', { name: /edit wallet/i }))
+      await user.click(screen.getByRole('button', { name: /^bank$/i }))
+      await user.click(screen.getByRole('button', { name: /save changes/i }))
+
+      await waitFor(() => expect(names()).toEqual(['SCB Savings', 'KBank', 'Wallet']))
+    })
+  })
+
+  it('clears a picked colour back to automatic', async () => {
+    const blue = { ...wallet, color: '#3b82f6' }
+    vi.mocked(api.listAccounts).mockResolvedValue([blue])
+    vi.mocked(api.updateAccount).mockResolvedValue({ ...blue, color: null })
+    const user = userEvent.setup()
+    render(<Accounts />, { wrapper: MemoryRouter })
+    await screen.findByText('Wallet')
+
+    await user.click(screen.getByRole('button', { name: /edit wallet/i }))
+    expect(screen.getByRole('button', { name: /^blue$/i })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: /auto colour/i }))
+    expect(screen.getByRole('button', { name: /auto colour/i })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: /save changes/i }))
+
+    await waitFor(() =>
+      expect(api.updateAccount).toHaveBeenCalledWith('a2', expect.objectContaining({ color: null })),
+    )
   })
 })
