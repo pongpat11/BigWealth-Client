@@ -321,6 +321,7 @@ function RecurringForm({
               id="rec-start"
               label={t('Starts')}
               type="date"
+              placeholder={t('Pick a date')}
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
             />
@@ -328,6 +329,7 @@ function RecurringForm({
               id="rec-end"
               label={t('Ends (optional)')}
               type="date"
+              placeholder={t('No end date')}
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
             />

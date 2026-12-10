@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Check, ListChecks, Plus, Repeat, Search, SlidersHorizontal, Trash2, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
-import { Input } from '@/components/ui/Input'
+import { DateInput, Input } from '@/components/ui/Input'
 import { Icon } from '@/components/ui/Icon'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { DeleteButton } from '@/components/ui/DeleteButton'
@@ -696,6 +696,24 @@ export function Transactions() {
     )
   }
 
+  // iOS's date picker ignores min/max, so a From after To can be picked; keep
+  // the range in order by swapping the ends instead of showing nothing.
+  function setDateRange(end: 'from' | 'to', value: string) {
+    const other = end === 'from' ? to : from
+    const reversed = value && other && (end === 'from' ? value > other : value < other)
+    if (!reversed) return setParam(end, value)
+    setSelectedIds(new Set())
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.set('from', end === 'from' ? other : value)
+        next.set('to', end === 'from' ? value : other)
+        return next
+      },
+      { replace: true },
+    )
+  }
+
   // Debounce typing in the search box before it hits the URL / API.
   useEffect(() => {
     if (search === q) return
@@ -1081,29 +1099,29 @@ export function Transactions() {
                   </select>
                 </div>
               )}
-              <div className="flex min-w-0 flex-col gap-1.5">
+              <div className="flex flex-col gap-1.5">
                 <label htmlFor="filter-from" className="text-[13px] font-medium text-[var(--color-muted)]">
                   {t('From')}
                 </label>
-                <input
+                <DateInput
                   id="filter-from"
-                  type="date"
                   value={from}
+                  placeholder={t('Any')}
                   max={to || undefined}
-                  onChange={(e) => setParam('from', e.target.value)}
+                  onChange={(e) => setDateRange('from', e.target.value)}
                   className={selectClass}
                 />
               </div>
-              <div className="flex min-w-0 flex-col gap-1.5">
+              <div className="flex flex-col gap-1.5">
                 <label htmlFor="filter-to" className="text-[13px] font-medium text-[var(--color-muted)]">
                   {t('To')}
                 </label>
-                <input
+                <DateInput
                   id="filter-to"
-                  type="date"
                   value={to}
+                  placeholder={t('Any')}
                   min={from || undefined}
-                  onChange={(e) => setParam('to', e.target.value)}
+                  onChange={(e) => setDateRange('to', e.target.value)}
                   className={selectClass}
                 />
               </div>

@@ -104,6 +104,7 @@ function CsvCard() {
           <Input
             id="export-from"
             type="date"
+            placeholder={t('Pick a date')}
             label={t('From')}
             value={range.from}
             max={range.to || undefined}
@@ -112,6 +113,7 @@ function CsvCard() {
           <Input
             id="export-to"
             type="date"
+            placeholder={t('Pick a date')}
             label={t('To')}
             value={range.to}
             min={range.from || undefined}
