@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { PieChart as PieIcon, Plus, RefreshCw } from 'lucide-react'
+import { ChevronDown, PieChart as PieIcon, Plus, RefreshCw } from 'lucide-react'
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
@@ -24,6 +24,7 @@ import { reinsert, useUndoableDelete } from '@/lib/useUndoableDelete'
 import { useDeletedHolding } from '@/lib/holdingHandoff'
 import { ApiError } from '@/lib/api'
 import { listAccounts, type Account } from '@/lib/accounts'
+import { accountColor } from '@/lib/accountMeta'
 import { formatDate, formatPercent, formatSignedTHB, formatTHB } from '@/lib/format'
 import { getLanguage, t } from '@/lib/i18n'
 import {
@@ -36,6 +37,7 @@ import {
   GOLD_UNITS,
   GOLD_UNIT_META,
   goldUnitOf,
+  groupByAccount,
   holdingQuantityText,
   listDividends,
   listPendingDividends,
@@ -44,6 +46,8 @@ import {
   sortHoldings,
   syncDividends,
   totalValueTHB,
+  type AccountGroup,
+  type HoldingGroupBy,
   type HoldingSort,
   type Dividend,
   type DividendList,
@@ -145,22 +149,185 @@ function holdingGroups(holdings: Holding[]) {
   return groups
 }
 
+/** Colour of the "no account" group: a neutral grey, so it never matches an account's colour. */
+const NO_ACCOUNT_COLOR = '#94a3b8'
+
+/** Name and colour of an account group's account (or of the unassigned group). */
+function groupAccount(group: AccountGroup, accounts: Account[] | null) {
+  if (group.accountId === null) return { name: t('No account'), institution: null, color: NO_ACCOUNT_COLOR }
+  const account = accounts?.find((a) => a.id === group.accountId)
+  if (!account) {
+    return {
+      name: accounts === null ? t('Loading…') : t('Deleted account'),
+      institution: null,
+      color: accountColor({ id: group.accountId }),
+    }
+  }
+  return { name: account.name, institution: account.institution, color: accountColor(account) }
+}
+
+/** One account's card in the by-account view: a header that folds, then its holdings. */
+function AccountSection({
+  group,
+  accounts,
+  pct,
+  sortBy,
+  open,
+  onToggle,
+  search,
+}: {
+  group: AccountGroup
+  accounts: Account[] | null
+  /** Whole percent of the portfolio. */
+  pct: number
+  sortBy: HoldingSort
+  open: boolean
+  onToggle: () => void
+  search: string
+}) {
+  const { name, institution, color } = groupAccount(group, accounts)
+  const bodyId = `portfolio-account-${group.accountId ?? 'none'}`
+  const mixPct = roundPercents(group.mix.map((m) => m.valueTHB))
+  const details = [
+    institution,
+    group.holdings.length === 1 ? t('1 item') : t('{n} items', { n: group.holdings.length }),
+    t('{pct}% of portfolio', { pct }),
+  ].filter(Boolean)
+  const arrow = group.gainPct === null ? '' : group.gainPct > 0 ? '▲ ' : group.gainPct < 0 ? '▼ ' : ''
+  return (
+    <section aria-label={name} className="overflow-hidden rounded-2xl bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={onToggle}
+        className="flex w-full flex-col gap-2 px-4 pt-3.5 pb-3 text-left transition-colors hover:bg-[var(--color-canvas)] focus-visible:outline-2 focus-visible:outline-brand-500"
+      >
+        <span className="flex w-full items-start justify-between gap-3">
+          <span className="flex min-w-0 items-start gap-2.5">
+            <span className="mt-1.5 size-2.5 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
+            <span className="min-w-0">
+              <span
+                className={
+                  'block truncate text-[15px] font-semibold ' +
+                  (group.accountId === null ? 'text-amber-600' : 'text-[var(--color-ink)]')
+                }
+              >
+                {name}
+              </span>
+              <span className="tnum block text-xs text-[var(--color-muted)]">{details.join(' · ')}</span>
+            </span>
+          </span>
+          <span className="flex shrink-0 items-start gap-2">
+            <span className="text-right">
+              <span className="tnum block text-[15px] font-bold text-[var(--color-ink)]">
+                {formatTHB(group.valueTHB)}
+              </span>
+              <span className={`tnum block text-xs font-medium ${gainTone(group.gainPct)}`}>
+                {group.gainPct === null ? '—' : `${arrow}${formatPercent(group.gainPct)}`}
+              </span>
+            </span>
+            <ChevronDown
+              size={18}
+              aria-hidden
+              className={'mt-0.5 text-[var(--color-muted)] transition-transform motion-reduce:transition-none ' + (open ? 'rotate-180' : '')}
+            />
+          </span>
+        </span>
+        {group.mix.length > 0 && (
+          <span
+            role="img"
+            aria-label={group.mix
+              .map((m, i) => `${ASSET_CLASS_META[m.assetClass].label} ${mixPct[i]}%`)
+              .join(', ')}
+            className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-[var(--color-canvas)]"
+          >
+            {group.mix.map((m) => (
+              <span
+                key={m.assetClass}
+                className="h-full"
+                style={{
+                  width: `${(m.valueTHB / group.valueTHB) * 100}%`,
+                  background: ASSET_CLASS_META[m.assetClass].color,
+                }}
+              />
+            ))}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div id={bodyId} className="divide-y divide-[var(--color-line)] border-t border-[var(--color-line)] px-4">
+          {sortHoldings(group.holdings, sortBy).map((h) => (
+            <HoldingRow key={h.id} holding={h} search={search} />
+          ))}
+          {group.accountId !== null && (
+            <Link
+              to={`/accounts/${group.accountId}`}
+              className="flex min-h-11 items-center justify-end text-xs font-semibold text-brand-700 hover:text-brand-800"
+            >
+              {t('View account')} →
+            </Link>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
 function HoldingsTab({
   portfolio,
   accountNames,
+  accounts,
   sortBy,
   onSortChange,
+  groupBy,
+  onGroupByChange,
   search,
 }: {
   portfolio: PortfolioData
   /** Account id -> name for row chips; undefined hides them. */
   accountNames?: Map<string, string>
+  /** Investment accounts, for the by-account view (null while loading). */
+  accounts: Account[] | null
   sortBy: HoldingSort
   onSortChange: (s: HoldingSort) => void
+  groupBy: HoldingGroupBy
+  /** Undefined hides the grouping switch (the page is narrowed to one account). */
+  onGroupByChange?: (g: HoldingGroupBy) => void
   search: string
 }) {
+  // Account cards folded shut (by account id, 'none' for unassigned).
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
+  const byAccount = groupBy === 'account'
+  const accountGroups = useMemo(
+    () => (byAccount ? groupByAccount(portfolio.holdings) : []),
+    [byAccount, portfolio.holdings],
+  )
+  // The donut and its legend follow the grouping.
+  const slices = byAccount
+    ? accountGroups
+        .filter((g) => g.valueTHB > 0)
+        .map((g) => {
+          const { name, color } = groupAccount(g, accounts)
+          return { key: g.accountId ?? 'none', label: name, color, valueTHB: g.valueTHB }
+        })
+    : portfolio.allocation.map((s) => ({
+        key: s.assetClass,
+        label: ASSET_CLASS_META[s.assetClass].label,
+        color: ASSET_CLASS_META[s.assetClass].color,
+        valueTHB: s.valueTHB,
+      }))
   // Whole percentages that add up to 100.
-  const allocationPct = roundPercents(portfolio.allocation.map((s) => s.valueTHB))
+  const allocationPct = roundPercents(slices.map((s) => s.valueTHB))
+  const groupPct = roundPercents(accountGroups.map((g) => g.valueTHB))
+  function toggleFold(key: string) {
+    setFolded((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
   if (portfolio.holdings.length === 0) {
     return (
       <Card>
@@ -178,17 +345,17 @@ function HoldingsTab({
 
   return (
     <>
-      {portfolio.allocation.length > 0 && (
+      {slices.length > 0 && (
         <Card>
-          <CardHeader title={t('Allocation')} />
+          <CardHeader title={byAccount ? t('Allocation by account') : t('Allocation')} />
           <CardBody className="flex items-center gap-4">
             <div className="h-32 w-32 shrink-0" aria-hidden>
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={portfolio.allocation}
+                    data={slices}
                     dataKey="valueTHB"
-                    nameKey="assetClass"
+                    nameKey="key"
                     innerRadius="62%"
                     outerRadius="100%"
                     startAngle={90}
@@ -196,26 +363,24 @@ function HoldingsTab({
                     strokeWidth={0}
                     isAnimationActive={false}
                   >
-                    {portfolio.allocation.map((slice) => (
-                      <Cell key={slice.assetClass} fill={ASSET_CLASS_META[slice.assetClass].color} />
+                    {slices.map((slice) => (
+                      <Cell key={slice.key} fill={slice.color} />
                     ))}
                   </Pie>
                 </PieChart>
               </ResponsiveContainer>
             </div>
             <ul className="min-w-0 flex-1 space-y-1.5">
-              {portfolio.allocation.map((slice, i) => (
-                <li key={slice.assetClass} className="flex items-start justify-between gap-2 text-xs">
+              {slices.map((slice, i) => (
+                <li key={slice.key} className="flex items-start justify-between gap-2 text-xs">
                   <span className="flex min-w-0 items-start gap-1.5">
                     <span
                       className="mt-1 size-2 shrink-0 rounded-full"
-                      style={{ background: ASSET_CLASS_META[slice.assetClass].color }}
+                      style={{ background: slice.color }}
                       aria-hidden
                     />
                     <span className="min-w-0">
-                      <span className="block truncate text-[var(--color-muted)]">
-                        {ASSET_CLASS_META[slice.assetClass].label}
-                      </span>
+                      <span className="block truncate text-[var(--color-muted)]">{slice.label}</span>
                       <span className="tnum block text-[11px] text-[var(--color-muted)] opacity-80">
                         {formatTHB(slice.valueTHB)}
                       </span>
@@ -231,34 +396,83 @@ function HoldingsTab({
         </Card>
       )}
 
-      {portfolio.holdings.length > 1 && (
-        <div className="flex items-center justify-end gap-1" role="group" aria-label={t('Sort holdings')}>
-          <span className="mr-1 text-xs text-[var(--color-muted)]">{t('Sort')}</span>
-          {(
-            [
-              ['value', t('Value')],
-              ['gain', t('Gain')],
-              ['symbol', t('A–Z')],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={sortBy === value}
-              onClick={() => onSortChange(value)}
-              className={
-                'rounded-full px-2.5 py-1 text-xs font-medium transition-colors ' +
-                (sortBy === value
-                  ? 'bg-brand-600 text-white'
-                  : 'bg-[var(--color-canvas)] text-[var(--color-muted)]')
-              }
+      {(onGroupByChange || portfolio.holdings.length > 1) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {onGroupByChange && (
+            <div
+              className="flex items-center gap-0.5 rounded-xl bg-[var(--color-line)] p-[3px]"
+              role="group"
+              aria-label={t('Group holdings by')}
             >
-              {label}
-            </button>
-          ))}
+              {(
+                [
+                  ['class', t('By asset class')],
+                  ['account', t('By account')],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={groupBy === value}
+                  onClick={() => onGroupByChange(value)}
+                  className={
+                    'min-h-8 rounded-[9px] px-3 text-xs font-semibold transition-colors ' +
+                    (groupBy === value
+                      ? 'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-sm'
+                      : 'text-[var(--color-muted)]')
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {portfolio.holdings.length > 1 && (
+            <div className="ml-auto flex items-center gap-1" role="group" aria-label={t('Sort holdings')}>
+              <span className="mr-1 text-xs text-[var(--color-muted)]">{t('Sort')}</span>
+              {(
+                [
+                  ['value', t('Value')],
+                  ['gain', t('Gain')],
+                  ['symbol', t('A–Z')],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={sortBy === value}
+                  onClick={() => onSortChange(value)}
+                  className={
+                    'rounded-full px-2.5 py-1 text-xs font-medium transition-colors ' +
+                    (sortBy === value
+                      ? 'bg-brand-600 text-white'
+                      : 'bg-[var(--color-canvas)] text-[var(--color-muted)]')
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
-      {holdingGroups(portfolio.holdings).map(({ key, title, total, value, rows: groupRows }) => {
+      {byAccount &&
+        accountGroups.map((group, i) => {
+          const key = group.accountId ?? 'none'
+          return (
+            <AccountSection
+              key={key}
+              group={group}
+              accounts={accounts}
+              pct={groupPct[i]}
+              sortBy={sortBy}
+              open={!folded.has(key)}
+              onToggle={() => toggleFold(key)}
+              search={search}
+            />
+          )
+        })}
+      {!byAccount && holdingGroups(portfolio.holdings).map(({ key, title, total, value, rows: groupRows }) => {
         const rows = sortHoldings(groupRows, sortBy)
         return (
           <section key={key} aria-label={title} className="space-y-1.5">
@@ -524,6 +738,22 @@ function isTab(value: string | null): value is Tab {
   return TABS.some((t) => t.value === value)
 }
 
+/** Where the last grouping choice is kept, so the page opens the same way next time. */
+const GROUP_KEY = 'bw.portfolioGroup'
+
+function isGroupBy(value: string | null): value is HoldingGroupBy {
+  return value === 'class' || value === 'account'
+}
+
+function storedGroupBy(): HoldingGroupBy {
+  try {
+    const value = localStorage.getItem(GROUP_KEY)
+    return isGroupBy(value) ? value : 'class'
+  } catch {
+    return 'class'
+  }
+}
+
 export function Portfolio() {
   // `?account=<id>` (or `none`) narrows the page to one account; `?tab=` keeps
   // the open tab across reloads and shared links.
@@ -541,6 +771,14 @@ export function Portfolio() {
   const [form, setForm] = useState<'closed' | 'new'>('closed')
   const [reloadKey, setReloadKey] = useState(0)
   const accountFilter = params.get('account') ?? ''
+  // `?group=` wins over the remembered choice; narrowed to one account there
+  // is nothing to group, so the list goes by asset class.
+  const groupParam = params.get('group')
+  const groupBy: HoldingGroupBy = accountFilter
+    ? 'class'
+    : isGroupBy(groupParam)
+      ? groupParam
+      : storedGroupBy()
   const search = params.toString() ? `?${params.toString()}` : ''
   // Holdings deleted but still inside their undo window.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
@@ -741,6 +979,22 @@ export function Portfolio() {
     e.preventDefault()
     switchTab(next.value)
     tabRefs.current[next.value]?.focus()
+  }
+
+  function changeGroupBy(next: HoldingGroupBy) {
+    try {
+      localStorage.setItem(GROUP_KEY, next)
+    } catch {
+      // Private mode: the URL still keeps it.
+    }
+    setParams(
+      (prev) => {
+        const p = new URLSearchParams(prev)
+        p.set('group', next)
+        return p
+      },
+      { replace: true },
+    )
   }
 
   function refresh() {
@@ -945,8 +1199,11 @@ export function Portfolio() {
             <HoldingsTab
               portfolio={shown}
               accountNames={accountFilter ? undefined : accountNames}
+              accounts={accounts}
               sortBy={sortBy}
               onSortChange={setSortBy}
+              groupBy={groupBy}
+              onGroupByChange={accountFilter ? undefined : changeGroupBy}
               search={search}
             />
           </>

@@ -654,6 +654,12 @@ export const th: Record<string, string> = {
 
   // Portfolio ↔ accounts
   Account: 'บัญชี',
+  'Group holdings by': 'จัดกลุ่มตาม',
+  'By asset class': 'ประเภท',
+  'By account': 'บัญชี',
+  'Allocation by account': 'สัดส่วนตามบัญชี',
+  '{pct}% of portfolio': '{pct}% ของพอร์ต',
+  'View account': 'ดูบัญชีนี้',
   'All accounts': 'ทุกบัญชี',
   'Filter by account': 'กรองตามบัญชี',
   'No account': 'ยังไม่ระบุบัญชี',
