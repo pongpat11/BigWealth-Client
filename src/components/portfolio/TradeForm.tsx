@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { ArrowLeftRight } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
@@ -8,7 +9,11 @@ import { t } from '@/lib/i18n'
 import {
   createHoldingEvent,
   holdingQuantityText,
+  canSplit,
+  previewSplit,
   previewTrade,
+  splitRatioText,
+  splitScaledPrice,
   type HoldingDetail,
   type HoldingEventInput,
   type HoldingEventKind,
@@ -21,6 +26,7 @@ const KINDS: { value: HoldingEventKind; label: string }[] = [
   { value: 'buy', label: t('Buy') },
   { value: 'sell', label: t('Sell') },
   { value: 'adjust', label: t('Adjust') },
+  { value: 'split', label: t('Split') },
 ]
 
 /** Select value for "move no cash". */
@@ -34,7 +40,8 @@ function convert(amount: number, from: Currency, to: Currency, usdThb: number | 
 }
 
 /**
- * Buy more of a holding, sell some, or correct its quantity. A buy or sale
+ * Buy more of a holding, sell some, correct its quantity, or record a split
+ * (or reverse split) by its ratio. A buy or sale
  * moves cash in an account (the holding's own by default); the server keeps
  * the record and works out the new average cost and any gain.
  */
@@ -58,6 +65,8 @@ export function TradeForm({
   const [price, setPrice] = useState(String(holding.price))
   const [fee, setFee] = useState('')
   const [avgCost, setAvgCost] = useState(String(holding.avgCost))
+  const [splitFrom, setSplitFrom] = useState('1')
+  const [splitTo, setSplitTo] = useState('2')
   // Cash goes in and out of accounts that hold money: not debts.
   const cashAccounts = (accounts ?? []).filter((a) => a.type !== 'debt')
   const ownAccount = cashAccounts.some((a) => a.id === holding.accountId) ? holding.accountId! : NO_CASH
@@ -70,7 +79,15 @@ export function TradeForm({
   const fail = (field: string, message: string) => setError({ field, message })
   const [saving, setSaving] = useState(false)
 
-  const trading = kind !== 'adjust'
+  const trading = kind === 'buy' || kind === 'sell'
+  const fromValue = Number(splitFrom)
+  const toValue = Number(splitTo)
+  const splitPreview =
+    kind === 'split' && splitFrom.trim() !== '' && splitTo.trim() !== ''
+      ? previewSplit(holding, fromValue, toValue)
+      : null
+  const reverse = splitPreview !== null && fromValue > toValue
+  const priceAfterSplit = splitPreview && date ? splitScaledPrice(holding, date, fromValue, toValue) : null
   const qty = Number(quantity)
   const priceValue = Number(price)
   const feeValue = fee.trim() === '' ? 0 : Number(fee)
@@ -91,7 +108,15 @@ export function TradeForm({
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (!date) return fail('date', t('Pick a date.'))
-    if (kind === 'adjust') {
+    if (kind === 'split') {
+      if (!(holding.quantity > 0)) return fail('splitFrom', t('Nothing to split: you hold no units.'))
+      const ratioOk = (v: number, raw: string) => raw.trim() !== '' && Number.isFinite(v) && v > 0
+      if (!ratioOk(fromValue, splitFrom)) return fail('splitFrom', t('Enter a number greater than 0.'))
+      if (!ratioOk(toValue, splitTo)) return fail('splitTo', t('Enter a number greater than 0.'))
+      if (fromValue === toValue) {
+        return fail('splitTo', t('A split changes the number of units: enter two different numbers.'))
+      }
+    } else if (kind === 'adjust') {
       const cost = Number(avgCost)
       if (quantity.trim() === '' || !Number.isFinite(qty) || qty < 0) {
         return fail('quantity', t('Enter the quantity you hold now (0 or more).'))
@@ -123,7 +148,9 @@ export function TradeForm({
     setError(null)
     setSaving(true)
     const input: HoldingEventInput =
-      kind === 'adjust'
+      kind === 'split'
+        ? { kind, date, splitFrom: fromValue, splitTo: toValue }
+        : kind === 'adjust'
         ? { kind, date, quantity: qty, avgCost: Number(avgCost) }
         : {
             kind,
@@ -165,7 +192,7 @@ export function TradeForm({
         <form className="space-y-4" onSubmit={handleSubmit}>
           <p className="text-sm font-semibold text-[var(--color-ink)]">{holding.symbol}</p>
           <div className="flex gap-2" role="group" aria-label={t('Entry type')}>
-            {KINDS.map((k) => (
+            {KINDS.filter((k) => k.value !== 'split' || canSplit(holding) || kind === 'split').map((k) => (
               <button
                 key={k.value}
                 type="button"
@@ -303,6 +330,74 @@ export function TradeForm({
                 </div>
               )}
             </>
+          ) : kind === 'split' ? (
+            <>
+              <div className="flex items-start gap-2">
+                <div className="flex-1">
+                  <Input
+                    id="trade-split-from"
+                    label={t('Units before')}
+                    inputMode="decimal"
+                    placeholder="1"
+                    error={fieldError('splitFrom')}
+                    value={splitFrom}
+                    onChange={(e) => setSplitFrom(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSplitFrom(splitTo)
+                    setSplitTo(splitFrom)
+                    setError(null)
+                  }}
+                  aria-label={t('Swap: split or reverse split')}
+                  title={t('Swap: split or reverse split')}
+                  className="mt-7 grid size-10 shrink-0 place-items-center rounded-full border border-[var(--color-line)] text-[var(--color-muted)] transition-colors hover:bg-[var(--color-canvas)] hover:text-[var(--color-ink)]"
+                >
+                  <ArrowLeftRight size={16} aria-hidden />
+                </button>
+                <div className="flex-1">
+                  <Input
+                    id="trade-split-to"
+                    label={t('Units after')}
+                    inputMode="decimal"
+                    placeholder="2"
+                    error={fieldError('splitTo')}
+                    value={splitTo}
+                    onChange={(e) => setSplitTo(e.target.value)}
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-[var(--color-muted)]">
+                {t('Every "before" units become "after" units: 1 → 2 for a 2-for-1 split, 10 → 1 for a 1-for-10 reverse split. No cash is moved and the cost stays the same.')}
+              </p>
+              {splitPreview && (
+                <div role="status" className="tnum space-y-1 rounded-xl bg-[var(--color-canvas)] px-3 py-2.5 text-sm">
+                  <p className="font-medium text-[var(--color-ink)]">
+                    {reverse
+                      ? t('Reverse split {ratio}', { ratio: splitRatioText(fromValue, toValue) })
+                      : t('Split {ratio}', { ratio: splitRatioText(fromValue, toValue) })}
+                  </p>
+                  <p className="text-[var(--color-muted)]">
+                    {t('New average cost {cost}', { cost: native(splitPreview.avgCostAfter, holding.currency) })}
+                  </p>
+                  <p className="text-[var(--color-muted)]">
+                    {t('You will hold {n}', {
+                      n: holdingQuantityText({ ...holding, quantity: splitPreview.quantityAfter }),
+                    })}
+                  </p>
+                  {priceAfterSplit !== null && (
+                    <p className="text-[var(--color-muted)]">
+                      {t('Price {from} → {to}', {
+                        from: native(holding.price, holding.currency),
+                        to: native(priceAfterSplit, holding.currency),
+                      })}
+                    </p>
+                  )}
+                </div>
+              )}
+            </>
           ) : (
             <>
               <div className="grid grid-cols-2 gap-3">
@@ -342,7 +437,11 @@ export function TradeForm({
                   ? t('Record buy')
                   : kind === 'sell'
                     ? t('Record sale')
-                    : t('Save adjustment')}
+                    : kind === 'split'
+                      ? reverse
+                        ? t('Save reverse split')
+                        : t('Save split')
+                      : t('Save adjustment')}
             </Button>
           </div>
         </form>

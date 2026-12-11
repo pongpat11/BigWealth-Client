@@ -220,6 +220,127 @@ describe('Holding page trades', () => {
     )
   })
 
+  it('records a split by its ratio, previewing the new units and cost', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Split' }))
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).queryByLabelText('Paid from')).not.toBeInTheDocument()
+    const to = within(sheet).getByLabelText('Units after')
+    await user.clear(to)
+    await user.type(to, '10')
+    const preview = within(sheet).getByRole('status')
+    expect(preview).toHaveTextContent('Split 1 : 10')
+    expect(preview).toHaveTextContent('New average cost ฿3.20')
+    expect(preview).toHaveTextContent('You will hold 10,000')
+    // The stored price (from 1 Dec) is from before the split: it scales too.
+    expect(preview).toHaveTextContent('Price ฿34.00 → ฿3.40')
+    await user.click(within(sheet).getByRole('button', { name: 'Save split' }))
+    await waitFor(() =>
+      expect(api.createHoldingEvent).toHaveBeenCalledWith('ptt', {
+        kind: 'split',
+        date: expect.any(String),
+        splitFrom: 1,
+        splitTo: 10,
+      }),
+    )
+  })
+
+  it('records a reverse split after swapping the ratio round', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Split' }))
+    const sheet = await screen.findByRole('dialog')
+    const to = within(sheet).getByLabelText('Units after')
+    await user.clear(to)
+    await user.type(to, '10')
+    await user.click(within(sheet).getByRole('button', { name: 'Swap: split or reverse split' }))
+    const preview = within(sheet).getByRole('status')
+    expect(preview).toHaveTextContent('Reverse split 10 : 1')
+    expect(preview).toHaveTextContent('New average cost ฿320.00')
+    expect(preview).toHaveTextContent('You will hold 100')
+    await user.click(within(sheet).getByRole('button', { name: 'Save reverse split' }))
+    await waitFor(() =>
+      expect(api.createHoldingEvent).toHaveBeenCalledWith('ptt', {
+        kind: 'split',
+        date: expect.any(String),
+        splitFrom: 10,
+        splitTo: 1,
+      }),
+    )
+  })
+
+  it('refuses a split with the same number on both sides, before asking the server', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Split' }))
+    const sheet = await screen.findByRole('dialog')
+    const to = within(sheet).getByLabelText('Units after')
+    await user.clear(to)
+    await user.type(to, '1')
+    await user.click(within(sheet).getByRole('button', { name: 'Save split' }))
+    expect(await within(sheet).findByText(/enter two different numbers/)).toBeInTheDocument()
+    expect(api.createHoldingEvent).not.toHaveBeenCalled()
+  })
+
+  it('offers no split on a sold-out holding or on gold', async () => {
+    for (const h of [{ ...ptt, quantity: 0 }, { ...ptt, assetClass: 'gold' as const }]) {
+      vi.mocked(api.getHolding).mockResolvedValue(h)
+      const { unmount } = renderPage()
+      await screen.findByRole('region', { name: 'Trades' })
+      expect(screen.queryByRole('button', { name: 'Split' })).not.toBeInTheDocument()
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Adjust' }))
+      const sheet = await screen.findByRole('dialog')
+      expect(within(sheet).queryByRole('button', { name: 'Split' })).not.toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  it('calls a split with a smaller "after" side a reverse split even with no unit change', () => {
+    const base = { kind: 'split' as const, quantity: 0 }
+    expect(api.isReverseSplit({ ...base, splitFrom: 10, splitTo: 1 })).toBe(true)
+    expect(api.isReverseSplit({ ...base, splitFrom: 1, splitTo: 10 })).toBe(false)
+    expect(api.isReverseSplit({ ...base, quantity: -5, splitFrom: undefined, splitTo: undefined })).toBe(true)
+    expect(api.isReverseSplit({ kind: 'adjust', quantity: -5 })).toBe(false)
+  })
+
+  it('scales only a price from before the split day', () => {
+    const h = { price: 34, priceUpdatedAt: '2026-12-01T09:00:00.000Z' }
+    expect(api.splitScaledPrice(h, '2026-12-02', 1, 10)).toBe(3.4)
+    expect(api.splitScaledPrice(h, '2026-12-01', 1, 10)).toBeNull()
+    expect(api.splitScaledPrice({ ...h, price: 0 }, '2026-12-02', 1, 10)).toBeNull()
+  })
+
+  it('lists a reverse split with its ratio, and can undo it', async () => {
+    const reverse: HoldingEvent = {
+      ...sale,
+      id: 'e3',
+      kind: 'split',
+      date: '2026-12-08',
+      quantity: -900,
+      splitFrom: 10,
+      splitTo: 1,
+      price: 340,
+      fee: 0,
+      quantityBefore: 1000,
+      quantityAfter: 100,
+      avgCostBefore: 32,
+      avgCostAfter: 320,
+      realizedGain: null,
+      realizedGainTHB: null,
+      cashAccountId: null,
+      cashAmount: 0,
+      createdAt: '2026-12-08T03:00:00.000Z',
+    }
+    vi.mocked(api.getHolding).mockResolvedValue({ ...ptt, quantity: 100, avgCost: 320, events: [reverse, sale, purchase] })
+    renderPage()
+    const trades = await screen.findByRole('region', { name: 'Trades' })
+    expect(within(trades).getByText('Reverse split')).toBeInTheDocument()
+    expect(within(trades).getByText('1,000 → 100')).toBeInTheDocument()
+    expect(within(trades).getByText(/10 : 1/)).toBeInTheDocument()
+    expect(within(trades).getByRole('button', { name: 'Undo this reverse split' })).toBeInTheDocument()
+  })
+
   it('shows the server’s reason when it refuses', async () => {
     vi.mocked(api.createHoldingEvent).mockRejectedValue(
       new ApiError(400, 'No exchange rate right now: enter the amount in USD'),

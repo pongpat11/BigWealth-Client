@@ -101,9 +101,9 @@ export interface HoldingInput {
   trade?: { date: string; fee?: number }
 }
 
-export type HoldingEventKind = 'buy' | 'sell' | 'adjust'
+export type HoldingEventKind = 'buy' | 'sell' | 'adjust' | 'split'
 
-/** A buy, sale or quantity correction recorded on a holding. */
+/** A buy, sale, quantity correction or split recorded on a holding. */
 export interface HoldingEvent {
   id: string
   holdingId: string | null
@@ -111,8 +111,12 @@ export interface HoldingEvent {
   symbol: string
   currency: Currency
   date: string // 'YYYY-MM-DD'
-  /** Units bought or sold; for an adjustment, the change (signed). */
+  /** Units bought or sold; for an adjustment or split, the change (signed). */
   quantity: number
+  /** Splits only: every splitFrom units became splitTo. Absent from older servers. */
+  splitFrom?: number | null
+  splitTo?: number | null
+  /** Buy / sell: per unit. A split: the price it scaled the holding to (0: none). */
   price: number
   fee: number
   quantityBefore: number
@@ -133,12 +137,15 @@ export interface HoldingEvent {
 export interface HoldingEventInput {
   kind: HoldingEventKind
   date: string
-  /** buy / sell: units traded. adjust: the new total held. */
-  quantity: number
+  /** buy / sell: units traded. adjust: the new total held. Not for a split. */
+  quantity?: number
   price?: number
   fee?: number
   /** adjust: the new average cost. */
   avgCost?: number
+  /** split: every splitFrom units become splitTo (a reverse split: from > to). */
+  splitFrom?: number
+  splitTo?: number
   /** Where the cash moves: an account, null for none; omitted = the holding's account. */
   cashAccountId?: string | null
   /** The cash moved in that account's currency, when it differs from the holding's. */
@@ -275,7 +282,7 @@ export async function deleteHolding(id: string): Promise<void> {
   await apiFetch<void>(`/holdings/${id}`, { method: 'DELETE', ...auth() })
 }
 
-/** Buy, sell or adjust a holding; returns the updated holding and the new entry. */
+/** Buy, sell, adjust or split a holding; returns the updated holding and the new entry. */
 export async function createHoldingEvent(
   holdingId: string,
   input: HoldingEventInput,
@@ -283,7 +290,7 @@ export async function createHoldingEvent(
   return apiFetch(`/holdings/${holdingId}/events`, { method: 'POST', body: input, ...auth() })
 }
 
-/** Undo a holding's latest buy, sale or adjustment (the cash moves back). */
+/** Undo a holding's latest buy, sale, adjustment or split (the cash moves back). */
 export async function deleteHoldingEvent(id: string): Promise<void> {
   await apiFetch<void>(`/holding-events/${id}`, { method: 'DELETE', ...auth() })
 }
@@ -294,6 +301,60 @@ export function latestEvent(events: HoldingEvent[]): HoldingEvent | undefined {
     (latest, e) => (!latest || e.createdAt > latest.createdAt ? e : latest),
     undefined,
   )
+}
+
+/**
+ * What a split of every `from` units into `to` would do, as the server works
+ * it out: units × to / from, average cost × from / to. null for a ratio that
+ * isn't two different numbers above 0.
+ */
+export function previewSplit(
+  held: { quantity: number; avgCost: number },
+  from: number,
+  to: number,
+): { quantityAfter: number; avgCostAfter: number } | null {
+  if (!(from > 0) || !(to > 0) || from === to || !Number.isFinite(from) || !Number.isFinite(to)) {
+    return null
+  }
+  return {
+    quantityAfter: Math.round(((held.quantity * to) / from) * 1e8) / 1e8,
+    avgCostAfter: Math.round(((held.avgCost * from) / to) * 1e6) / 1e6,
+  }
+}
+
+/**
+ * The price a split dated `date` scales the holding to, as the server does:
+ * only a price from before that day (one from the split day or later is
+ * taken to be in the new units already). null when it isn't scaled.
+ */
+export function splitScaledPrice(
+  holding: { price: number; priceUpdatedAt: string },
+  date: string,
+  from: number,
+  to: number,
+): number | null {
+  if (!(holding.price > 0) || !(from > 0) || !(to > 0)) return null
+  if (holding.priceUpdatedAt.slice(0, 10) >= date) return null
+  return Math.round(((holding.price * from) / to) * 1e6) / 1e6
+}
+
+/** A reverse split: fewer units after than before (by its ratio when known). */
+export function isReverseSplit(
+  e: Pick<HoldingEvent, 'kind' | 'quantity' | 'splitFrom' | 'splitTo'>,
+): boolean {
+  if (e.kind !== 'split') return false
+  return e.splitFrom != null && e.splitTo != null ? e.splitFrom > e.splitTo : e.quantity < 0
+}
+
+/** Whether a holding can be split: shares or units held, not gold. */
+export function canSplit(h: { assetClass: string; quantity: number }): boolean {
+  return h.assetClass !== 'gold' && h.quantity > 0
+}
+
+/** "1 : 10", with the numbers as entered (no grouping for small ones). */
+export function splitRatioText(from: number, to: number): string {
+  const n = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 8 })
+  return `${n(from)} : ${n(to)}`
 }
 
 /**
