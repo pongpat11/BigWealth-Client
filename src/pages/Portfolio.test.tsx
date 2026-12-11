@@ -110,6 +110,8 @@ const dividends: DividendList = {
 describe('Portfolio page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // The remembered grouping must not leak from one test into the next.
+    localStorage.clear()
     vi.mocked(api.getPortfolio).mockResolvedValue(portfolio)
     vi.mocked(api.listDividends).mockResolvedValue(dividends)
     vi.mocked(api.syncDividends).mockResolvedValue({ created: 0 })
@@ -580,6 +582,76 @@ describe('Portfolio page', () => {
       const filter = screen.getByLabelText('Filter by account')
       const options = within(filter).getAllByRole('option').map((o) => o.textContent)
       expect(options).toEqual(['All accounts', 'Settrade', 'No account'])
+    })
+
+    it('groups holdings by account, remembers the choice, and folds a card', async () => {
+      const user = userEvent.setup()
+      vi.mocked(accountsApi.listAccounts).mockResolvedValue([{ ...settrade, institution: 'KS' }, ibkr, bank])
+      vi.mocked(api.getPortfolio).mockResolvedValue({
+        ...portfolio,
+        holdings: [{ ...ptt, accountId: 'settrade' }, { ...voo, accountId: 'ibkr' }, { ...ptt, id: 'loose', symbol: 'SCB', marketValueTHB: 1000, costBasisTHB: 1000, accountId: null }],
+      })
+      renderPage()
+      await screen.findByRole('region', { name: 'Thai Stocks' })
+
+      await user.click(screen.getByRole('button', { name: 'By account' }))
+      expect(screen.getByRole('button', { name: 'By account' })).toHaveAttribute('aria-pressed', 'true')
+      expect(localStorage.getItem('bw.portfolioGroup')).toBe('account')
+      expect(screen.queryByRole('region', { name: 'Thai Stocks' })).not.toBeInTheDocument()
+
+      // Largest first, unassigned last.
+      const sections = screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))
+      expect(sections.filter((n) => ['IBKR', 'Settrade', 'No account'].includes(n ?? ''))).toEqual([
+        'IBKR',
+        'Settrade',
+        'No account',
+      ])
+      const ks = screen.getByRole('region', { name: 'Settrade' })
+      expect(within(ks).getByText('KS · 1 item · 48% of portfolio')).toBeInTheDocument()
+      expect(within(ks).getByText('▲ +10.9%')).toBeInTheDocument()
+      expect(within(ks).getByRole('link', { name: /View account/ })).toHaveAttribute('href', '/accounts/settrade')
+      // The legend follows the grouping.
+      expect(screen.getByText('Allocation by account')).toBeInTheDocument()
+
+      const header = within(ks).getByRole('button', { expanded: true })
+      await user.click(header)
+      expect(header).toHaveAttribute('aria-expanded', 'false')
+      expect(within(ks).queryByText('PTT')).not.toBeInTheDocument()
+    })
+
+    it('names accounts plainly when the account list fails to load', async () => {
+      vi.mocked(accountsApi.listAccounts).mockRejectedValue(new Error('offline'))
+      vi.mocked(api.getPortfolio).mockResolvedValue(linked)
+      renderPage('/portfolio?group=account')
+      expect(await screen.findByRole('region', { name: 'Account' })).toBeInTheDocument()
+      expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
+    })
+
+    it('shows no baht figure for an account with nothing converted', async () => {
+      vi.mocked(api.getPortfolio).mockResolvedValue({
+        ...portfolio,
+        unconvertedCount: 1,
+        holdings: [
+          { ...ptt, accountId: 'settrade' },
+          { ...voo, accountId: 'ibkr', marketValueTHB: null, costBasisTHB: null, gainPct: null },
+        ],
+      })
+      vi.mocked(accountsApi.listAccounts).mockResolvedValue([settrade, ibkr])
+      renderPage('/portfolio?group=account')
+      const us = await screen.findByRole('region', { name: 'IBKR' })
+      expect(within(us).getByText('1 item')).toBeInTheDocument()
+      expect(within(us).queryByText('฿0')).not.toBeInTheDocument()
+    })
+
+    it('opens grouped by account from ?group=account and hides the switch for one account', async () => {
+      vi.mocked(api.getPortfolio).mockResolvedValue(linked)
+      const { unmount } = renderPage('/portfolio?group=account')
+      expect(await screen.findByRole('region', { name: 'Settrade' })).toBeInTheDocument()
+      unmount()
+
+      renderPage('/portfolio?account=settrade&group=account')
+      expect(await screen.findByRole('region', { name: 'Thai Stocks' })).toBeInTheDocument()
+      expect(screen.queryByRole('group', { name: 'Group holdings by' })).not.toBeInTheDocument()
     })
 
     it('narrows the page to the account in ?account=', async () => {

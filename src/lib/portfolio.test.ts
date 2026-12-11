@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { holdingGain, roundPercents, sortHoldings, type Holding } from './portfolio'
+import { groupByAccount, holdingGain, roundPercents, sortHoldings, type Holding } from './portfolio'
 
 const h = (symbol: string, valueTHB: number | null, gainPct: number | null): Holding => ({
   id: symbol,
@@ -69,5 +69,55 @@ describe('holdingGain', () => {
   it('is in baht when the holding converts, else in its own currency', () => {
     expect(holdingGain({ marketValue: 6000, costBasis: 6240, marketValueTHB: 204000, costBasisTHB: 212160, currency: 'USD' })).toEqual({ amount: -8160, currency: 'THB' })
     expect(holdingGain({ marketValue: 6000, costBasis: 6240, marketValueTHB: null, costBasisTHB: null, currency: 'USD' })).toEqual({ amount: -240, currency: 'USD' })
+  })
+})
+
+describe('groupByAccount', () => {
+  const inAccount = (row: Holding, accountId: string | null, extra: Partial<Holding> = {}): Holding => ({
+    ...row,
+    accountId,
+    ...extra,
+  })
+
+  it('orders accounts by value and puts unassigned holdings last', () => {
+    const groups = groupByAccount([
+      inAccount(h('BTC', 500_000, 1), null, { assetClass: 'crypto' }),
+      inAccount(h('PTT', 100_000, 1), 'ks'),
+      inAccount(h('VOO', 300_000, 1), 'dime', { assetClass: 'us' }),
+      inAccount(h('ADVANC', 50_000, 1), 'ks'),
+    ])
+    expect(groups.map((g) => g.accountId)).toEqual(['dime', 'ks', null])
+    expect(groups[1].valueTHB).toBe(150_000)
+    expect(symbols(groups[1].holdings)).toEqual(['PTT', 'ADVANC'])
+  })
+
+  it('works out the gain from baht cost, skipping holdings without a rate', () => {
+    const [group] = groupByAccount([
+      inAccount(h('PTT', 110_000, 10), 'ks', { costBasisTHB: 100_000 }),
+      inAccount(h('KBANK', 45_000, -10), 'ks', { costBasisTHB: 50_000 }),
+      inAccount(h('AAPL', null, null), 'ks', { costBasisTHB: null }),
+    ])
+    // (+10,000 - 5,000) / 150,000
+    expect(group.gainPct).toBeCloseTo(3.333, 2)
+    expect(group.valueTHB).toBe(155_000)
+  })
+
+  it('has no gain when nothing converts to baht', () => {
+    const [group] = groupByAccount([inAccount(h('AAPL', null, null), 'ks', { costBasisTHB: null })])
+    expect(group.gainPct).toBeNull()
+    expect(group.converted).toBe(false)
+    expect(group.mix).toEqual([])
+  })
+
+  it('splits each account by asset class, largest first', () => {
+    const [group] = groupByAccount([
+      inAccount(h('PTT', 20_000, 1), 'ks'),
+      inAccount(h('CASH', 80_000, null), 'ks', { assetClass: 'cash' }),
+      inAccount(h('ADVANC', 10_000, 1), 'ks'),
+    ])
+    expect(group.mix).toEqual([
+      { assetClass: 'cash', valueTHB: 80_000 },
+      { assetClass: 'set', valueTHB: 30_000 },
+    ])
   })
 })

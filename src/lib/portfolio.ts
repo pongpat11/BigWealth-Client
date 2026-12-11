@@ -445,6 +445,55 @@ export function totalValueTHB(rows: Pick<Holding, 'marketValueTHB'>[]): number {
   return rows.reduce((sum, h) => sum + (h.marketValueTHB ?? 0), 0)
 }
 
+/** How the Holdings tab groups its rows. */
+export type HoldingGroupBy = 'class' | 'account'
+
+export interface AccountGroup {
+  /** null: holdings not in any account yet. */
+  accountId: string | null
+  holdings: Holding[]
+  valueTHB: number
+  /** Whether any of its holdings has a baht value (false: all USD and no exchange rate). */
+  converted: boolean
+  /** Gain vs cost of the holdings that convert to baht; null when none do or cost is 0. */
+  gainPct: number | null
+  /** Baht value per asset class, largest first (for the mix bar). */
+  mix: { assetClass: AssetClass; valueTHB: number }[]
+}
+
+/**
+ * Holdings by account, largest baht value first; the unassigned ones come
+ * last whatever their value, so they read as something to sort out.
+ */
+export function groupByAccount(holdings: Holding[]): AccountGroup[] {
+  const byId = new Map<string | null, Holding[]>()
+  for (const h of holdings) {
+    const id = h.accountId ?? null
+    byId.set(id, [...(byId.get(id) ?? []), h])
+  }
+  const groups = [...byId].map(([accountId, rows]): AccountGroup => {
+    const priced = rows.filter((h) => h.marketValueTHB !== null && h.costBasisTHB !== null)
+    const cost = priced.reduce((sum, h) => sum + (h.costBasisTHB ?? 0), 0)
+    const gain = priced.reduce((sum, h) => sum + (h.marketValueTHB ?? 0) - (h.costBasisTHB ?? 0), 0)
+    const mix = new Map<AssetClass, number>()
+    for (const h of rows) mix.set(h.assetClass, (mix.get(h.assetClass) ?? 0) + (h.marketValueTHB ?? 0))
+    return {
+      accountId,
+      holdings: rows,
+      valueTHB: totalValueTHB(rows),
+      converted: rows.some((h) => h.marketValueTHB !== null),
+      gainPct: cost > 0 ? (gain / cost) * 100 : null,
+      mix: [...mix]
+        .filter(([, valueTHB]) => valueTHB > 0)
+        .map(([assetClass, valueTHB]) => ({ assetClass, valueTHB }))
+        .sort((a, b) => b.valueTHB - a.valueTHB),
+    }
+  })
+  return groups.sort(
+    (a, b) => Number(a.accountId === null) - Number(b.accountId === null) || b.valueTHB - a.valueTHB,
+  )
+}
+
 /**
  * Whole-number percentages that add up to exactly 100 (largest remainder),
  * so an allocation legend never reads 99% or 101%. All zeros stay zero.
