@@ -11,6 +11,7 @@ import type { Label } from '../labels'
 import { nextOccurrenceOnOrAfter, todayKey, type RecurringRule } from '../recurring'
 import {
   goldUnitOf,
+  previewSplit,
   previewTrade,
   type AssetClass,
   type Dividend,
@@ -295,7 +296,7 @@ let holdings: StoredHolding[] = [
   { id: 'h-gold', accountId: null, symbol: 'GOLD', name: 'Gold bar 96.5%', assetClass: 'gold', goldUnit: 'baht', currency: 'THB', quantity: 2, avgCost: 41000, price: 44200, priceUpdatedAt: daysAgo(3) },
   { id: 'h-gold-oz', accountId: 'ibkr', symbol: 'XAU', name: 'Gold spot', assetClass: 'gold', goldUnit: 'oz', currency: 'USD', quantity: 1.5, avgCost: 2950, price: 3480, priceUpdatedAt: daysAgo(1), autoPrice: true },
 ]
-// Buys, sales and adjustments, applied to `holdings` as they are recorded.
+// Buys, sales, adjustments and splits, applied to `holdings` as they are recorded.
 let holdingEvents: HoldingEvent[] = [
   {
     id: 'e-ptt-1', holdingId: 'h-ptt', kind: 'buy', symbol: 'PTT', currency: 'THB', date: dateIn(-20),
@@ -659,20 +660,31 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       let after: { quantity: number; avgCost: number }
       let cash = 0
       let realizedGain: number | null = null
-      if (input.kind === 'adjust') {
-        after = { quantity: input.quantity, avgCost: input.avgCost ?? existing.avgCost }
+      const movesNoCash = input.kind === 'adjust' || input.kind === 'split'
+      let scaledPrice: number | undefined
+      if (input.kind === 'split') {
+        if (!(existing.quantity > 0)) throw new ApiError(400, 'Nothing to split: you hold no units')
+        const s = previewSplit(before, input.splitFrom ?? 0, input.splitTo ?? 0)
+        if (!s) throw new ApiError(400, 'Enter the split ratio: how many units became how many')
+        after = s.quantityAfter > 0 ? { quantity: s.quantityAfter, avgCost: s.avgCostAfter } : before
+        if ((existing.priceUpdatedAt ?? '').slice(0, 10) < input.date) {
+          scaledPrice = Math.round(((existing.price * input.splitFrom!) / input.splitTo!) * 1e6) / 1e6
+        }
+      } else if (input.kind === 'adjust') {
+        after = { quantity: input.quantity ?? 0, avgCost: input.avgCost ?? existing.avgCost }
       } else {
-        if (input.kind === 'sell' && input.quantity > existing.quantity) {
+        const quantity = input.quantity ?? 0
+        if (input.kind === 'sell' && quantity > existing.quantity) {
           throw new ApiError(400, `You hold ${existing.quantity} units: you can't sell more than that`)
         }
-        const t = previewTrade(before, input.kind, input.quantity, input.price ?? 0, input.fee ?? 0)
+        const t = previewTrade(before, input.kind, quantity, input.price ?? 0, input.fee ?? 0)
         if (!t) throw new ApiError(400, 'Enter how many units')
         after = { quantity: t.quantityAfter, avgCost: t.avgCostAfter }
         cash = t.cash
         realizedGain = t.realizedGain
       }
       const cashAccountId =
-        input.kind === 'adjust' ? null : input.cashAccountId === undefined ? existing.accountId ?? null : input.cashAccountId
+        movesNoCash ? null : input.cashAccountId === undefined ? existing.accountId ?? null : input.cashAccountId
       const cashAccount = accounts.find((a) => a.id === cashAccountId)
       const factor = cashAccount && cashAccount.currency !== existing.currency
         ? (existing.currency === 'USD' ? MOCK_USD_THB : 1 / MOCK_USD_THB)
@@ -684,15 +696,16 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
           : Math.round(cash * factor * 100) / 100
       const event: HoldingEvent = {
         id: id(), holdingId: existing.id, kind: input.kind, symbol: existing.symbol, currency: existing.currency,
-        date: input.date, quantity: input.kind === 'adjust' ? after.quantity - before.quantity : input.quantity,
-        price: input.price ?? 0, fee: input.fee ?? 0, quantityBefore: before.quantity, quantityAfter: after.quantity,
+        date: input.date, quantity: movesNoCash ? after.quantity - before.quantity : input.quantity ?? 0,
+        splitFrom: input.splitFrom ?? null, splitTo: input.splitTo ?? null,
+        price: input.kind === 'split' ? scaledPrice ?? 0 : input.price ?? 0, fee: input.fee ?? 0, quantityBefore: before.quantity, quantityAfter: after.quantity,
         avgCostBefore: before.avgCost, avgCostAfter: after.avgCost, realizedGain,
         realizedGainTHB: realizedGain === null ? null : realizedGain * thbFactor(existing.currency),
         cashAccountId: cashAccount ? cashAccount.id : null, cashAmount,
         cashCurrency: cashAccount ? cashAccount.currency : existing.currency, note: input.note ?? null, createdAt: now(),
       }
       holdingEvents = [...holdingEvents, event]
-      const updated = { ...existing, ...after }
+      const updated = { ...existing, ...after, ...(scaledPrice !== undefined && { price: scaledPrice }) }
       holdings = holdings.map((x) => (x.id === param ? updated : x))
       return { holding: valued(updated), event } as T
     }

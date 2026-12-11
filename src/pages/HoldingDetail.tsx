@@ -111,7 +111,16 @@ function HoldingDetailView({ id }: { id: string }) {
     undoable.remove({
       message: t('Undid {name} {kind}', {
         name: event.symbol,
-        kind: (event.kind === 'buy' ? t('buy') : event.kind === 'sell' ? t('sale') : t('adjustment')),
+        kind:
+          event.kind === 'buy'
+            ? t('buy')
+            : event.kind === 'sell'
+              ? t('sale')
+              : event.kind === 'split'
+                ? event.quantity < 0
+                  ? t('reverse split')
+                  : t('split')
+                : t('adjustment'),
       }),
       hide: () => setEvents((rows) => rows.filter((e) => e.id !== event.id)),
       restore: () => setEvents((rows) => reinsert(rows, event, index)),
@@ -356,9 +365,14 @@ function HoldingDetailView({ id }: { id: string }) {
             <h2 className="text-[11px] font-semibold uppercase tracking-widest text-[var(--color-muted)]">
               {t('Trades')}
             </h2>
-            <Button size="sm" variant="secondary" onClick={() => setSheet('adjust')}>
-              {t('Adjust')}
-            </Button>
+            <div className="flex gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setSheet('split')}>
+                {t('Split')}
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setSheet('adjust')}>
+                {t('Adjust')}
+              </Button>
+            </div>
           </div>
           {holding.events.length === 0 ? (
             <Card>
@@ -415,9 +429,11 @@ function HoldingDetailView({ id }: { id: string }) {
           />
         </Sheet>
       )}
-      {(sheet === 'buy' || sheet === 'sell' || sheet === 'adjust') && (
+      {(sheet === 'buy' || sheet === 'sell' || sheet === 'adjust' || sheet === 'split') && (
         <Sheet
-          label={sheet === 'buy' ? t('Buy') : sheet === 'sell' ? t('Sell') : t('Adjust')}
+          label={
+            sheet === 'buy' ? t('Buy') : sheet === 'sell' ? t('Sell') : sheet === 'split' ? t('Split') : t('Adjust')
+          }
           onClose={() => setSheet('closed')}
         >
           <TradeForm

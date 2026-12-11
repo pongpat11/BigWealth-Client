@@ -3,23 +3,41 @@ import { Card, CardBody } from '@/components/ui/Card'
 import type { Account } from '@/lib/accounts'
 import { formatDate } from '@/lib/format'
 import { t } from '@/lib/i18n'
-import { holdingQuantityText, latestEvent, type HoldingDetail, type HoldingEvent } from '@/lib/portfolio'
+import {
+  holdingQuantityText,
+  latestEvent,
+  splitRatioText,
+  type HoldingDetail,
+  type HoldingEvent,
+} from '@/lib/portfolio'
 import { gainTone, native, signedNative } from './format'
 
 const KIND_LABEL: Record<HoldingEvent['kind'], string> = {
   buy: t('Buy'),
   sell: t('Sell'),
   adjust: t('Adjust'),
+  split: t('Split'),
+}
+
+/** A reverse split: fewer units after than before. */
+function isReverseSplit(e: Pick<HoldingEvent, 'kind' | 'quantity'>): boolean {
+  return e.kind === 'split' && e.quantity < 0
+}
+
+/** The label an entry shows: a split that cut the units reads as a reverse split. */
+function eventKindLabel(e: Pick<HoldingEvent, 'kind' | 'quantity'>): string {
+  return isReverseSplit(e) ? t('Reverse split') : KIND_LABEL[e.kind]
 }
 
 const KIND_TONE: Record<HoldingEvent['kind'], string> = {
   buy: 'bg-brand-600/10 text-brand-600',
   sell: 'bg-amber-500/15 text-amber-600',
   adjust: 'bg-[var(--color-canvas)] text-[var(--color-muted)]',
+  split: 'bg-sky-500/15 text-sky-600',
 }
 
 /**
- * A holding's buys, sales and adjustments, newest first, with the cash each
+ * A holding's buys, sales, adjustments and splits, newest first, with the cash each
  * moved and the gain a sale realised. The latest one can be undone.
  */
 export function TradeHistory({
@@ -40,8 +58,10 @@ export function TradeHistory({
       <CardBody className="divide-y divide-[var(--color-line)] px-4 py-1">
         {events.map((e) => {
           const account = accounts?.find((a) => a.id === e.cashAccountId)
+          const ratio =
+            e.kind === 'split' && e.splitFrom && e.splitTo ? splitRatioText(e.splitFrom, e.splitTo) : null
           const what =
-            e.kind === 'adjust'
+            e.kind === 'adjust' || e.kind === 'split'
               ? t('{from} → {to}', { from: qty(e.quantityBefore), to: qty(e.quantityAfter) })
               : t('{n} at {price}', { n: qty(e.quantity), price: native(e.price, e.currency) })
           return (
@@ -49,13 +69,14 @@ export function TradeHistory({
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 text-sm">
                   <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${KIND_TONE[e.kind]}`}>
-                    {KIND_LABEL[e.kind]}
+                    {eventKindLabel(e)}
                   </span>
                   <span className="tnum truncate font-medium text-[var(--color-ink)]">{what}</span>
                 </p>
                 <p className="mt-0.5 truncate text-xs text-[var(--color-muted)]">
                   {[
                     formatDate(e.date),
+                    ratio,
                     e.fee > 0 ? t('fee {amount}', { amount: native(e.fee, e.currency) }) : null,
                     account?.name,
                   ]
@@ -79,7 +100,7 @@ export function TradeHistory({
                 <button
                   type="button"
                   onClick={() => onUndo(e)}
-                  aria-label={t('Undo this {kind}', { kind: KIND_LABEL[e.kind].toLowerCase() })}
+                  aria-label={t('Undo this {kind}', { kind: eventKindLabel(e).toLowerCase() })}
                   title={t('Undo')}
                   className="grid size-9 shrink-0 place-items-center rounded-full text-[var(--color-muted)] transition-colors hover:bg-[var(--color-canvas)] hover:text-[var(--color-ink)]"
                 >
