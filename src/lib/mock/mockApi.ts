@@ -593,6 +593,22 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
   const accountQuery = new URLSearchParams(path.split('?')[1] ?? '').get('accountId')
   const inAccount = (row: { accountId?: string | null }) =>
     accountQuery === null || (row.accountId ?? null) === (accountQuery === 'none' ? null : accountQuery)
+  if (resource === 'portfolio' && param === 'symbols') {
+    const q = new URLSearchParams(path.split('?')[1] ?? '').get('q')?.trim().toLowerCase() ?? ''
+    const listed = [
+      { symbol: 'PTT', name: 'PTT Public Company Limited', assetClass: 'set', currency: 'THB', exchange: 'SET' },
+      { symbol: 'PTTEP', name: 'PTT Exploration and Production', assetClass: 'set', currency: 'THB', exchange: 'SET' },
+      { symbol: 'CPALL', name: 'CP ALL Public Company Limited', assetClass: 'set', currency: 'THB', exchange: 'SET' },
+      { symbol: 'AAPL', name: 'Apple Inc.', assetClass: 'us', currency: 'USD', exchange: 'NASDAQ' },
+      { symbol: 'APLE', name: 'Apple Hospitality REIT, Inc.', assetClass: 'us', currency: 'USD', exchange: 'NYSE' },
+      { symbol: 'VOO', name: 'Vanguard S&P 500 ETF', assetClass: 'us', currency: 'USD', exchange: 'NYSEArca' },
+      { symbol: 'BTC', name: 'Bitcoin', assetClass: 'crypto', currency: 'USD', exchange: null },
+      { symbol: 'K-USA-A(A)', name: null, assetClass: 'fund', currency: 'THB', exchange: null },
+    ]
+    const results = listed.filter((m) => m.symbol.toLowerCase().includes(q) || m.name?.toLowerCase().includes(q))
+    return { results } as T
+  }
+
   if (resource === 'portfolio' && method === 'GET') {
     const rows = holdings.filter(inAccount).map(valued)
     const totalValueTHB = rows.reduce((s, h) => s + (h.marketValueTHB ?? 0), 0)

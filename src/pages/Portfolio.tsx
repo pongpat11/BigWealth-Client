@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ChevronDown, PieChart as PieIcon, Plus, RefreshCw } from 'lucide-react'
+import { ChevronDown, PieChart as PieIcon, Plus, RefreshCw, Search, X } from 'lucide-react'
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
@@ -11,6 +11,7 @@ import { DividendForm } from '@/components/portfolio/DividendForm'
 import { DividendTable } from '@/components/portfolio/DividendTable'
 import { HoldingForm } from '@/components/portfolio/HoldingForm'
 import { ConfirmDividendForm, PendingDividends } from '@/components/portfolio/PendingDividends'
+import { AssetLogo } from '@/components/portfolio/AssetLogo'
 import { FxNote, Message } from '@/components/portfolio/shared'
 import {
   accountLabel,
@@ -73,9 +74,10 @@ function HoldingRow({
     <Link
       to={`/portfolio/${holding.id}`}
       state={{ from: `/portfolio${search}` }}
-      className="flex w-full items-center justify-between gap-3 py-3 text-left transition-colors hover:bg-[var(--color-canvas)]"
+      className="flex w-full items-center gap-3 py-3 text-left transition-colors hover:bg-[var(--color-canvas)]"
     >
-      <div className="min-w-0">
+      <AssetLogo assetClass={holding.assetClass} symbol={holding.symbol} />
+      <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-semibold text-[var(--color-ink)]">
           {holding.symbol}
           {holding.name && (
@@ -308,6 +310,20 @@ function HoldingsTab({
   onGroupByChange?: (g: HoldingGroupBy) => void
   search: string
 }) {
+  // Text in the holdings search box; non-empty shows one flat list of matches.
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLowerCase()
+  const matches = useMemo(() => {
+    if (!needle) return []
+    return sortHoldings(
+      portfolio.holdings.filter((h) =>
+        [h.symbol, h.name, h.accountId ? accountNames?.get(h.accountId) : null].some((v) =>
+          v?.toLowerCase().includes(needle),
+        ),
+      ),
+      sortBy,
+    )
+  }, [needle, portfolio.holdings, accountNames, sortBy])
   // Account cards folded shut (by account id, 'none' for unassigned).
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const byAccount = groupBy === 'account'
@@ -468,7 +484,62 @@ function HoldingsTab({
           )}
         </div>
       )}
-      {byAccount &&
+      {portfolio.holdings.length > 3 && (
+        <div className="relative">
+          <Search
+            size={16}
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[var(--color-muted)]"
+          />
+          <input
+            type="search"
+            aria-label={t('Search holdings')}
+            placeholder={t('Search holdings')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setQuery('')
+            }}
+            autoComplete="off"
+            spellCheck={false}
+            className="h-11 w-full rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] pr-10 pl-10 text-[15px] text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand-500 [&::-webkit-search-cancel-button]:hidden"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label={t('Clear search')}
+              className="absolute top-1/2 right-1.5 flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-[var(--color-muted)] hover:bg-[var(--color-canvas)]"
+            >
+              <X size={16} aria-hidden />
+            </button>
+          )}
+        </div>
+      )}
+      {needle && (
+        <section aria-label={t('Search results')} className="space-y-1.5">
+          <h2 role="status" className="px-1 text-[11px] font-semibold uppercase tracking-widest text-[var(--color-muted)]">
+            {matches.length === 0
+              ? t('No holdings match "{query}"', { query: query.trim() })
+              : t('{count} matching', { count: matches.length })}
+          </h2>
+          {matches.length > 0 && (
+            <Card>
+              <CardBody className="divide-y divide-[var(--color-line)] py-0">
+                {matches.map((h) => (
+                  <HoldingRow
+                    key={h.id}
+                    holding={h}
+                    account={accountNames && (h.accountId ? (accountNames.get(h.accountId) ?? '') : null)}
+                    search={search}
+                  />
+                ))}
+              </CardBody>
+            </Card>
+          )}
+        </section>
+      )}
+      {!needle && byAccount &&
         accountGroups.map((group, i) => {
           const key = group.accountId ?? 'none'
           return (
@@ -485,7 +556,7 @@ function HoldingsTab({
             />
           )
         })}
-      {!byAccount && holdingGroups(portfolio.holdings).map(({ key, title, total, value, rows: groupRows }) => {
+      {!needle && !byAccount && holdingGroups(portfolio.holdings).map(({ key, title, total, value, rows: groupRows }) => {
         const rows = sortHoldings(groupRows, sortBy)
         return (
           <section key={key} aria-label={title} className="space-y-1.5">

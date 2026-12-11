@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Minus, Pencil, Plus } from 'lucide-react'
+import { AssetLogo } from '@/components/portfolio/AssetLogo'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { Sheet } from '@/components/ui/Sheet'
@@ -250,7 +251,8 @@ function HoldingDetailView({ id }: { id: string }) {
       {undoable.toast}
 
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+        <AssetLogo assetClass={holding.assetClass} symbol={holding.symbol} size={48} className="mt-0.5" />
+        <div className="min-w-0 flex-1">
           <h1 className="truncate text-2xl font-bold tracking-tight text-[var(--color-ink)]">
             {holding.symbol}
           </h1>

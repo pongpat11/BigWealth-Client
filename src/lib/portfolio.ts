@@ -266,6 +266,20 @@ export async function getPortfolio(accountId?: string): Promise<Portfolio> {
   return apiFetch<Portfolio>(`/portfolio${query({ accountId })}`, auth())
 }
 
+/** A symbol found by the add-holding lookup. */
+export interface SymbolMatch {
+  symbol: string
+  name: string | null
+  assetClass: Exclude<AssetClass, 'gold' | 'cash'>
+  currency: Currency
+  exchange: string | null
+}
+
+export async function searchSymbols(q: string, signal?: AbortSignal): Promise<SymbolMatch[]> {
+  const res = await apiFetch<{ results: SymbolMatch[] }>(`/portfolio/symbols${query({ q })}`, { ...auth(), signal })
+  return res.results
+}
+
 export async function getHolding(id: string): Promise<HoldingDetail> {
   return apiFetch<HoldingDetail>(`/holdings/${id}`, auth())
 }

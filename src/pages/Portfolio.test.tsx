@@ -24,6 +24,7 @@ vi.mock('@/lib/portfolio', async (importOriginal) => ({
   listPendingDividends: vi.fn(),
   confirmDividend: vi.fn(),
   dismissDividend: vi.fn(),
+  searchSymbols: vi.fn(),
 }))
 vi.mock('@/lib/accounts', () => ({ listAccounts: vi.fn() }))
 
@@ -115,6 +116,7 @@ describe('Portfolio page', () => {
     vi.mocked(api.getPortfolio).mockResolvedValue(portfolio)
     vi.mocked(api.listDividends).mockResolvedValue(dividends)
     vi.mocked(api.syncDividends).mockResolvedValue({ created: 0 })
+    vi.mocked(api.searchSymbols).mockResolvedValue([])
     vi.mocked(api.listPendingDividends).mockResolvedValue({ ...dividends, items: [] })
     // One investment account: new holdings default to it. Bank accounts never show.
     vi.mocked(accountsApi.listAccounts).mockResolvedValue([settrade, bank])
@@ -198,7 +200,7 @@ describe('Portfolio page', () => {
 
     await user.click(screen.getByRole('button', { name: /new holding/i }))
     await user.click(screen.getByRole('button', { name: /add holding/i }))
-    const symbol = screen.getByLabelText('Symbol')
+    const symbol = screen.getByLabelText(/^symbol/i)
     expect(symbol).toHaveAttribute('aria-invalid', 'true')
     expect(symbol).toHaveAccessibleDescription(/enter a symbol/i)
   })
@@ -237,7 +239,7 @@ describe('Portfolio page', () => {
     await screen.findByText('฿395,250')
 
     await user.click(screen.getByRole('button', { name: /new holding/i }))
-    await user.type(screen.getByLabelText('Symbol'), 'cpall')
+    await user.type(screen.getByLabelText(/^symbol/i), 'cpall')
     await user.type(screen.getByLabelText('Quantity'), '4000')
     await user.type(screen.getByLabelText(/average cost/i), '62')
     expect(screen.getByRole('checkbox', { name: /update price automatically/i })).toBeChecked()
@@ -258,6 +260,93 @@ describe('Portfolio page', () => {
     await waitFor(() => expect(api.getPortfolio).toHaveBeenCalledTimes(2))
   })
 
+  it('fills in a holding picked from the symbol search', async () => {
+    vi.mocked(api.createHolding).mockResolvedValue(ptt)
+    vi.mocked(api.searchSymbols).mockResolvedValue([
+      { symbol: 'AAPL', name: 'Apple Inc.', assetClass: 'us', currency: 'USD', exchange: 'NASDAQ' },
+      { symbol: 'APLE', name: 'Apple Hospitality REIT, Inc.', assetClass: 'us', currency: 'USD', exchange: 'NYSE' },
+    ])
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('฿395,250')
+
+    await user.click(screen.getByRole('button', { name: /new holding/i }))
+    await user.type(screen.getByRole('combobox', { name: /symbol/i }), 'apple')
+    const option = await screen.findByRole('option', { name: /AAPL/ })
+    expect(api.searchSymbols).toHaveBeenLastCalledWith('apple', expect.any(AbortSignal))
+    // Arrow keys move through the list; Enter picks.
+    await user.keyboard('{ArrowDown}')
+    expect(option).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{Enter}')
+
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /symbol/i })).toHaveValue('AAPL')
+    expect(screen.getByLabelText('Name (optional)')).toHaveValue('Apple Inc.')
+    expect(screen.getByLabelText('Asset class')).toHaveValue('us')
+    expect(screen.getByLabelText('Currency')).toHaveValue('USD')
+
+    await user.type(screen.getByLabelText('Quantity'), '2')
+    await user.type(screen.getByLabelText(/average cost/i), '200')
+    await user.click(screen.getByRole('button', { name: /add holding/i }))
+    await waitFor(() =>
+      expect(api.createHolding).toHaveBeenCalledWith(
+        expect.objectContaining({ symbol: 'AAPL', name: 'Apple Inc.', assetClass: 'us', currency: 'USD' }),
+      ),
+    )
+  })
+
+  it('says so when the symbol search is down, and still saves a typed symbol', async () => {
+    vi.mocked(api.searchSymbols).mockRejectedValue(new Error('down'))
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('฿395,250')
+
+    await user.click(screen.getByRole('button', { name: /new holding/i }))
+    await user.type(screen.getByRole('combobox', { name: /symbol/i }), 'scc')
+    expect(await screen.findByText(/search isn't available/i)).toBeInTheDocument()
+  })
+
+  it('searches holdings by symbol, name or account', async () => {
+    const extra = (id: string, symbol: string, name: string | null, accountId: string | null = null): Holding => ({
+      ...ptt,
+      id,
+      symbol,
+      name,
+      accountId,
+    })
+    vi.mocked(api.getPortfolio).mockResolvedValue({
+      ...portfolio,
+      holdings: [
+        { ...ptt, accountId: 'settrade' },
+        voo,
+        extra('cpall', 'CPALL', 'CP All'),
+        extra('kbank', 'KBANK', 'Kasikornbank'),
+      ],
+    })
+    const user = userEvent.setup()
+    renderPage()
+    const box = await screen.findByRole('searchbox', { name: /search holdings/i })
+
+    await user.type(box, 'kasi')
+    const results = screen.getByRole('region', { name: 'Search results' })
+    expect(within(results).getByText('KBANK')).toBeInTheDocument()
+    expect(within(results).queryByText('PTT')).not.toBeInTheDocument()
+    expect(screen.getByText('1 matching')).toBeInTheDocument()
+    // The asset class sections step aside while searching.
+    expect(screen.queryByRole('region', { name: 'Thai Stocks' })).not.toBeInTheDocument()
+
+    await user.clear(box)
+    await user.type(box, 'settr')
+    expect(within(screen.getByRole('region', { name: 'Search results' })).getByText('PTT')).toBeInTheDocument()
+
+    await user.clear(box)
+    await user.type(box, 'zzz')
+    expect(screen.getByText('No holdings match "zzz"')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /clear search/i }))
+    expect(screen.getByRole('region', { name: 'Thai Stocks' })).toBeInTheDocument()
+  })
+
   it('requires a price when automatic prices are off or unavailable', async () => {
     vi.mocked(api.createHolding).mockResolvedValue(ptt)
     const user = userEvent.setup()
@@ -265,7 +354,7 @@ describe('Portfolio page', () => {
     await screen.findByText('฿395,250')
 
     await user.click(screen.getByRole('button', { name: /new holding/i }))
-    await user.type(screen.getByLabelText('Symbol'), 'thb')
+    await user.type(screen.getByLabelText(/^symbol/i), 'thb')
     await user.selectOptions(screen.getByLabelText(/asset class/i), 'cash')
     expect(screen.queryByRole('checkbox', { name: /update price automatically/i })).toBeNull()
     await user.type(screen.getByLabelText('Quantity'), '2')
@@ -304,11 +393,11 @@ describe('Portfolio page', () => {
 
     await user.click(screen.getByRole('button', { name: /new holding/i }))
     await user.selectOptions(screen.getByLabelText(/asset class/i), 'fund')
-    expect(screen.getByLabelText('Symbol')).toHaveAttribute('placeholder', 'e.g. K-USA-A(A)')
+    expect(screen.getByLabelText(/^symbol/i)).toHaveAttribute('placeholder', 'e.g. K-USA-A(A)')
     const auto = screen.getByRole('checkbox', { name: /update price automatically/i })
     expect(auto).toBeChecked()
     expect(screen.getByText(/latest nav from the sec/i)).toBeInTheDocument()
-    await user.type(screen.getByLabelText('Symbol'), 'k-usa-a(a)')
+    await user.type(screen.getByLabelText(/^symbol/i), 'k-usa-a(a)')
     await user.type(screen.getByLabelText('Quantity'), '1000')
     await user.type(screen.getByLabelText(/average cost/i), '14')
     await user.click(screen.getByRole('button', { name: /add holding/i }))
@@ -327,7 +416,7 @@ describe('Portfolio page', () => {
     await screen.findByText('฿395,250')
 
     await user.click(screen.getByRole('button', { name: /new holding/i }))
-    await user.type(screen.getByLabelText('Symbol'), 'gold')
+    await user.type(screen.getByLabelText(/^symbol/i), 'gold')
     await user.selectOptions(screen.getByLabelText(/asset class/i), 'gold')
     expect(screen.getByRole('checkbox', { name: /update price automatically/i })).toBeChecked()
     expect(screen.getByText(/per baht-weight of 96.5% gold/i)).toBeInTheDocument()
@@ -350,7 +439,7 @@ describe('Portfolio page', () => {
     await screen.findByText('฿395,250')
 
     await user.click(screen.getByRole('button', { name: /new holding/i }))
-    await user.type(screen.getByLabelText('Symbol'), 'xau')
+    await user.type(screen.getByLabelText(/^symbol/i), 'xau')
     await user.selectOptions(screen.getByLabelText(/asset class/i), 'gold')
     expect(screen.getByRole('button', { name: /baht-weight/i })).toHaveAttribute('aria-pressed', 'true')
     await user.click(screen.getByRole('button', { name: 'Troy ounce' }))
@@ -369,7 +458,7 @@ describe('Portfolio page', () => {
     expect(vi.mocked(api.createHolding).mock.calls[0][0]).not.toHaveProperty('goldUnit')
     await waitFor(() => expect(api.getPortfolio).toHaveBeenCalledTimes(2))
     await user.click(screen.getByRole('button', { name: /new holding/i }))
-    await user.type(screen.getByLabelText('Symbol'), 'xau')
+    await user.type(screen.getByLabelText(/^symbol/i), 'xau')
     await user.selectOptions(screen.getByLabelText(/asset class/i), 'gold')
     await user.click(screen.getByRole('button', { name: 'Troy ounce' }))
     await user.selectOptions(screen.getByLabelText('Currency'), 'THB')
@@ -531,7 +620,7 @@ describe('Portfolio page', () => {
     await screen.findByText('฿2,738')
 
     await user.click(screen.getByRole('button', { name: /new dividend/i }))
-    await user.type(screen.getByLabelText('Symbol'), 'PTT')
+    await user.type(screen.getByLabelText(/^symbol/i), 'PTT')
     await user.type(screen.getByLabelText('Gross amount'), '100')
     await user.type(screen.getByLabelText('Withholding tax'), '150')
     await user.click(screen.getByRole('button', { name: /add dividend/i }))
@@ -547,10 +636,10 @@ describe('Portfolio page', () => {
     await screen.findByText('฿2,738')
 
     await user.click(screen.getByRole('button', { name: /new dividend/i }))
-    await user.type(screen.getByLabelText('Symbol'), 'voo')
+    await user.type(screen.getByLabelText(/^symbol/i), 'voo')
     expect(screen.getByLabelText('Currency')).toHaveValue('USD')
-    await user.clear(screen.getByLabelText('Symbol'))
-    await user.type(screen.getByLabelText('Symbol'), 'ptt')
+    await user.clear(screen.getByLabelText(/^symbol/i))
+    await user.type(screen.getByLabelText(/^symbol/i), 'ptt')
     expect(screen.getByLabelText('Currency')).toHaveValue('THB')
 
     await user.type(screen.getByLabelText('Gross amount'), '2400')
@@ -679,7 +768,7 @@ describe('Portfolio page', () => {
       await screen.findByText('฿395,250')
 
       await user.click(screen.getByRole('button', { name: /new holding/i }))
-      await user.type(screen.getByLabelText('Symbol'), 'voo')
+      await user.type(screen.getByLabelText(/^symbol/i), 'voo')
       await user.type(screen.getByLabelText('Quantity'), '1')
       await user.type(screen.getByLabelText(/average cost/i), '500')
       await user.click(screen.getByRole('button', { name: /add holding/i }))
@@ -730,7 +819,7 @@ describe('Portfolio page', () => {
       await screen.findByText('฿2,738')
 
       await user.click(screen.getByRole('button', { name: /new dividend/i }))
-      await user.type(screen.getByLabelText('Symbol'), 'voo')
+      await user.type(screen.getByLabelText(/^symbol/i), 'voo')
       expect(screen.getByLabelText('Account')).toHaveValue('ibkr')
       await user.type(screen.getByLabelText('Gross amount'), '20')
       await user.click(screen.getByRole('button', { name: /add dividend/i }))
