@@ -18,10 +18,12 @@ import { formatPercent, formatSignedTHB, formatTHB } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import {
   ASSET_CLASS_META,
+  canSplit,
   deleteDividend,
   deleteHoldingEvent,
   getHolding,
   holdingQuantityText,
+  isReverseSplit,
   type Dividend,
   type HoldingDetail as HoldingDetailData,
   type HoldingEvent,
@@ -117,7 +119,7 @@ function HoldingDetailView({ id }: { id: string }) {
             : event.kind === 'sell'
               ? t('sale')
               : event.kind === 'split'
-                ? event.quantity < 0
+                ? isReverseSplit(event)
                   ? t('reverse split')
                   : t('split')
                 : t('adjustment'),
@@ -366,9 +368,11 @@ function HoldingDetailView({ id }: { id: string }) {
               {t('Trades')}
             </h2>
             <div className="flex gap-2">
-              <Button size="sm" variant="secondary" onClick={() => setSheet('split')}>
-                {t('Split')}
-              </Button>
+              {canSplit(holding) && (
+                <Button size="sm" variant="secondary" onClick={() => setSheet('split')}>
+                  {t('Split')}
+                </Button>
+              )}
               <Button size="sm" variant="secondary" onClick={() => setSheet('adjust')}>
                 {t('Adjust')}
               </Button>

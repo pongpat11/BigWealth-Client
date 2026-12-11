@@ -877,6 +877,7 @@ export const th: Record<string, string> = {
   'Split {ratio}': 'แตกพาร์ {ratio}',
   'Reverse split {ratio}': 'รวมพาร์ {ratio}',
   'Save split': 'บันทึกการแตกพาร์',
+  'Price {from} → {to}': 'ราคา {from} → {to}',
   'Save reverse split': 'บันทึกการรวมพาร์',
   'Nothing to split: you hold no units.': 'ไม่มีหุ้นให้แตกพาร์: ตอนนี้ถืออยู่ 0 หน่วย',
   'Enter a number greater than 0.': 'ใส่ตัวเลขที่มากกว่า 0',

@@ -233,6 +233,8 @@ describe('Holding page trades', () => {
     expect(preview).toHaveTextContent('Split 1 : 10')
     expect(preview).toHaveTextContent('New average cost ฿3.20')
     expect(preview).toHaveTextContent('You will hold 10,000')
+    // The stored price (from 1 Dec) is from before the split: it scales too.
+    expect(preview).toHaveTextContent('Price ฿34.00 → ฿3.40')
     await user.click(within(sheet).getByRole('button', { name: 'Save split' }))
     await waitFor(() =>
       expect(api.createHoldingEvent).toHaveBeenCalledWith('ptt', {
@@ -279,6 +281,34 @@ describe('Holding page trades', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Save split' }))
     expect(await within(sheet).findByText(/enter two different numbers/)).toBeInTheDocument()
     expect(api.createHoldingEvent).not.toHaveBeenCalled()
+  })
+
+  it('offers no split on a sold-out holding or on gold', async () => {
+    for (const h of [{ ...ptt, quantity: 0 }, { ...ptt, assetClass: 'gold' as const }]) {
+      vi.mocked(api.getHolding).mockResolvedValue(h)
+      const { unmount } = renderPage()
+      await screen.findByRole('region', { name: 'Trades' })
+      expect(screen.queryByRole('button', { name: 'Split' })).not.toBeInTheDocument()
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Adjust' }))
+      const sheet = await screen.findByRole('dialog')
+      expect(within(sheet).queryByRole('button', { name: 'Split' })).not.toBeInTheDocument()
+      unmount()
+    }
+  })
+
+  it('calls a split with a smaller "after" side a reverse split even with no unit change', () => {
+    const base = { kind: 'split' as const, quantity: 0 }
+    expect(api.isReverseSplit({ ...base, splitFrom: 10, splitTo: 1 })).toBe(true)
+    expect(api.isReverseSplit({ ...base, splitFrom: 1, splitTo: 10 })).toBe(false)
+    expect(api.isReverseSplit({ ...base, quantity: -5, splitFrom: undefined, splitTo: undefined })).toBe(true)
+    expect(api.isReverseSplit({ kind: 'adjust', quantity: -5 })).toBe(false)
+  })
+
+  it('scales only a price from before the split day', () => {
+    const h = { price: 34, priceUpdatedAt: '2026-12-01T09:00:00.000Z' }
+    expect(api.splitScaledPrice(h, '2026-12-02', 1, 10)).toBe(3.4)
+    expect(api.splitScaledPrice(h, '2026-12-01', 1, 10)).toBeNull()
+    expect(api.splitScaledPrice({ ...h, price: 0 }, '2026-12-02', 1, 10)).toBeNull()
   })
 
   it('lists a reverse split with its ratio, and can undo it', async () => {

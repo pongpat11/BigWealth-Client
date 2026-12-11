@@ -5,6 +5,7 @@ import { formatDate } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import {
   holdingQuantityText,
+  isReverseSplit,
   latestEvent,
   splitRatioText,
   type HoldingDetail,
@@ -19,13 +20,8 @@ const KIND_LABEL: Record<HoldingEvent['kind'], string> = {
   split: t('Split'),
 }
 
-/** A reverse split: fewer units after than before. */
-function isReverseSplit(e: Pick<HoldingEvent, 'kind' | 'quantity'>): boolean {
-  return e.kind === 'split' && e.quantity < 0
-}
-
 /** The label an entry shows: a split that cut the units reads as a reverse split. */
-function eventKindLabel(e: Pick<HoldingEvent, 'kind' | 'quantity'>): string {
+function eventKindLabel(e: HoldingEvent): string {
   return isReverseSplit(e) ? t('Reverse split') : KIND_LABEL[e.kind]
 }
 

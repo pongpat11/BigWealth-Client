@@ -13,6 +13,7 @@ import {
   goldUnitOf,
   previewSplit,
   previewTrade,
+  splitScaledPrice,
   type AssetClass,
   type Dividend,
   type DividendList,
@@ -296,6 +297,8 @@ let holdings: StoredHolding[] = [
   { id: 'h-gold', accountId: null, symbol: 'GOLD', name: 'Gold bar 96.5%', assetClass: 'gold', goldUnit: 'baht', currency: 'THB', quantity: 2, avgCost: 41000, price: 44200, priceUpdatedAt: daysAgo(3) },
   { id: 'h-gold-oz', accountId: 'ibkr', symbol: 'XAU', name: 'Gold spot', assetClass: 'gold', goldUnit: 'oz', currency: 'USD', quantity: 1.5, avgCost: 2950, price: 3480, priceUpdatedAt: daysAgo(1), autoPrice: true },
 ]
+// The price each split replaced (event id → price), so undo can put it back.
+const splitPriceBefore = new Map<string, number>()
 // Buys, sales, adjustments and splits, applied to `holdings` as they are recorded.
 let holdingEvents: HoldingEvent[] = [
   {
@@ -666,11 +669,12 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         if (!(existing.quantity > 0)) throw new ApiError(400, 'Nothing to split: you hold no units')
         const s = previewSplit(before, input.splitFrom ?? 0, input.splitTo ?? 0)
         if (!s) throw new ApiError(400, 'Enter the split ratio: how many units became how many')
-        after = s.quantityAfter > 0 ? { quantity: s.quantityAfter, avgCost: s.avgCostAfter } : before
-        if ((existing.priceUpdatedAt ?? '').slice(0, 10) < input.date) {
-          scaledPrice = Math.round(((existing.price * input.splitFrom!) / input.splitTo!) * 1e6) / 1e6
-        }
-      } else if (input.kind === 'adjust') {
+        if (!(s.quantityAfter > 0)) throw new ApiError(400, 'That split would leave less than 0.00000001 units')
+        after = { quantity: s.quantityAfter, avgCost: s.avgCostAfter }
+        const scaled = splitScaledPrice(existing, input.date, input.splitFrom!, input.splitTo!)
+        if (scaled !== null) scaledPrice = scaled
+      }
+      else if (input.kind === 'adjust') {
         after = { quantity: input.quantity ?? 0, avgCost: input.avgCost ?? existing.avgCost }
       } else {
         const quantity = input.quantity ?? 0
@@ -705,6 +709,7 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
         cashCurrency: cashAccount ? cashAccount.currency : existing.currency, note: input.note ?? null, createdAt: now(),
       }
       holdingEvents = [...holdingEvents, event]
+      if (scaledPrice !== undefined) splitPriceBefore.set(event.id, existing.price)
       const updated = { ...existing, ...after, ...(scaledPrice !== undefined && { price: scaledPrice }) }
       holdings = holdings.map((x) => (x.id === param ? updated : x))
       return { holding: valued(updated), event } as T
@@ -764,10 +769,21 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       if (latest.id !== event.id) {
         throw new ApiError(409, 'Only the latest entry can be undone. Undo the newer ones first.')
       }
+      // Like the server: put back the price a split scaled, unless it has changed since.
+      const priceBefore = splitPriceBefore.get(event.id)
+      const restorePrice = priceBefore !== undefined && h.price === event.price
       holdings = holdings.map((x) =>
-        x.id === h.id ? { ...x, quantity: event.quantityBefore, avgCost: event.avgCostBefore } : x,
+        x.id === h.id
+          ? {
+              ...x,
+              quantity: event.quantityBefore,
+              avgCost: event.avgCostBefore,
+              ...(restorePrice && { price: priceBefore }),
+            }
+          : x,
       )
     }
+    splitPriceBefore.delete(event.id)
     holdingEvents = holdingEvents.filter((e) => e.id !== param)
     return undefined as T
   }

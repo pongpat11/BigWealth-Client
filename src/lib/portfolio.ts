@@ -322,6 +322,35 @@ export function previewSplit(
   }
 }
 
+/**
+ * The price a split dated `date` scales the holding to, as the server does:
+ * only a price from before that day (one from the split day or later is
+ * taken to be in the new units already). null when it isn't scaled.
+ */
+export function splitScaledPrice(
+  holding: { price: number; priceUpdatedAt: string },
+  date: string,
+  from: number,
+  to: number,
+): number | null {
+  if (!(holding.price > 0) || !(from > 0) || !(to > 0)) return null
+  if (holding.priceUpdatedAt.slice(0, 10) >= date) return null
+  return Math.round(((holding.price * from) / to) * 1e6) / 1e6
+}
+
+/** A reverse split: fewer units after than before (by its ratio when known). */
+export function isReverseSplit(
+  e: Pick<HoldingEvent, 'kind' | 'quantity' | 'splitFrom' | 'splitTo'>,
+): boolean {
+  if (e.kind !== 'split') return false
+  return e.splitFrom != null && e.splitTo != null ? e.splitFrom > e.splitTo : e.quantity < 0
+}
+
+/** Whether a holding can be split: shares or units held, not gold. */
+export function canSplit(h: { assetClass: string; quantity: number }): boolean {
+  return h.assetClass !== 'gold' && h.quantity > 0
+}
+
 /** "1 : 10", with the numbers as entered (no grouping for small ones). */
 export function splitRatioText(from: number, to: number): string {
   const n = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 8 })

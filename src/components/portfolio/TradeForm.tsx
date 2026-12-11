@@ -9,9 +9,11 @@ import { t } from '@/lib/i18n'
 import {
   createHoldingEvent,
   holdingQuantityText,
+  canSplit,
   previewSplit,
   previewTrade,
   splitRatioText,
+  splitScaledPrice,
   type HoldingDetail,
   type HoldingEventInput,
   type HoldingEventKind,
@@ -85,6 +87,7 @@ export function TradeForm({
       ? previewSplit(holding, fromValue, toValue)
       : null
   const reverse = splitPreview !== null && fromValue > toValue
+  const priceAfterSplit = splitPreview && date ? splitScaledPrice(holding, date, fromValue, toValue) : null
   const qty = Number(quantity)
   const priceValue = Number(price)
   const feeValue = fee.trim() === '' ? 0 : Number(fee)
@@ -189,7 +192,7 @@ export function TradeForm({
         <form className="space-y-4" onSubmit={handleSubmit}>
           <p className="text-sm font-semibold text-[var(--color-ink)]">{holding.symbol}</p>
           <div className="flex gap-2" role="group" aria-label={t('Entry type')}>
-            {KINDS.map((k) => (
+            {KINDS.filter((k) => k.value !== 'split' || canSplit(holding) || kind === 'split').map((k) => (
               <button
                 key={k.value}
                 type="button"
@@ -384,6 +387,14 @@ export function TradeForm({
                       n: holdingQuantityText({ ...holding, quantity: splitPreview.quantityAfter }),
                     })}
                   </p>
+                  {priceAfterSplit !== null && (
+                    <p className="text-[var(--color-muted)]">
+                      {t('Price {from} → {to}', {
+                        from: native(holding.price, holding.currency),
+                        to: native(priceAfterSplit, holding.currency),
+                      })}
+                    </p>
+                  )}
                 </div>
               )}
             </>
