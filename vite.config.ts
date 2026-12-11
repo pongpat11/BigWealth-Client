@@ -16,8 +16,8 @@ function contentSecurityPolicy(apiUrl: string): Plugin {
     "script-src 'self'",
     // React and Recharts set inline style attributes.
     "style-src 'self' 'unsafe-inline'",
-    // Holding logos (components/portfolio/AssetLogo.tsx).
-    "img-src 'self' data: blob: https://financialmodelingprep.com",
+    // Holding logos come from the API (components/portfolio/AssetLogo.tsx).
+    `img-src 'self' data: blob: ${api}`,
     "font-src 'self' data:",
     `connect-src 'self' ${api}`,
     "worker-src 'self'",

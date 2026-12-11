@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useState, type KeyboardEvent } from 'react'
 import { Search } from 'lucide-react'
 import { FieldError } from '@/components/ui/Input'
 import { t } from '@/lib/i18n'
@@ -35,64 +35,65 @@ export function SymbolSearch({
   onPick: (match: SymbolMatch) => void
 }) {
   const listId = useId()
-  const [results, setResults] = useState<SymbolMatch[]>([])
-  const [status, setStatus] = useState<Status>('idle')
+  // The last answer and highlighted row, each for the query they belong to, so
+  // a newer query never shows (or lets Enter pick) an older one's results.
+  const [answer, setAnswer] = useState<{ query: string; items: SymbolMatch[]; failed: boolean } | null>(null)
+  const [highlight, setHighlight] = useState<{ query: string; index: number } | null>(null)
   const [open, setOpen] = useState(false)
-  const [active, setActive] = useState(-1)
   // The text a pick put in the field: no need to search it again.
-  const picked = useRef<string | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
 
   const query = value.trim()
+  const searching = enabled && query !== '' && picked !== value
+  const current = searching && answer?.query === query ? answer : null
+  const status: Status = !searching ? 'idle' : !current ? 'loading' : current.failed ? 'failed' : 'done'
+  const results = current?.items ?? []
+  const active = highlight?.query === query ? highlight.index : -1
+
   useEffect(() => {
-    if (!enabled || !query || picked.current === value) {
-      setStatus('idle')
-      setResults([])
-      return
-    }
+    if (!searching) return
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
-      setStatus('loading')
       searchSymbols(query, controller.signal)
-        .then((found) => {
-          if (controller.signal.aborted) return
-          setResults(found)
-          setActive(-1)
-          setStatus('done')
+        .then((items) => {
+          if (!controller.signal.aborted) setAnswer({ query, items, failed: false })
         })
         .catch(() => {
-          if (controller.signal.aborted) return
-          setResults([])
-          setStatus('failed')
+          if (!controller.signal.aborted) setAnswer({ query, items: [], failed: true })
         })
     }, DEBOUNCE_MS)
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [enabled, query, value])
+  }, [searching, query])
 
-  const showList = enabled && open && query !== '' && status !== 'idle'
+  const showList = open && status !== 'idle'
 
   function pick(match: SymbolMatch) {
-    picked.current = match.symbol
+    setPicked(match.symbol)
     setOpen(false)
-    setResults([])
-    setStatus('idle')
     onPick(match)
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (!showList || results.length === 0) return
+    if (showList && e.key === 'Escape') {
+      // Close the list only: the sheet around the form closes on Escape too.
+      e.preventDefault()
+      e.stopPropagation()
+      setOpen(false)
+      return
+    }
+    if (!showList || status !== 'done' || results.length === 0) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       const step = e.key === 'ArrowDown' ? 1 : -1
-      setActive((i) => (i + step + results.length) % results.length)
+      const n = results.length
+      const next = active < 0 ? (step > 0 ? 0 : n - 1) : (active + step + n) % n
+      setHighlight({ query, index: next })
     } else if (e.key === 'Enter' && active >= 0) {
       e.preventDefault()
       pick(results[active])
-    } else if (e.key === 'Escape') {
-      e.preventDefault()
-      setOpen(false)
     }
   }
 
@@ -127,7 +128,7 @@ export function SymbolSearch({
           aria-invalid={error ? true : undefined}
           aria-describedby={errorId}
           onChange={(e) => {
-            picked.current = null
+            setPicked(null)
             setOpen(true)
             onChange(e.target.value)
           }}
@@ -155,7 +156,7 @@ export function SymbolSearch({
                   // Keep focus in the field so the list doesn't close before the click lands.
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(m)}
-                  onMouseEnter={() => setActive(i)}
+                  onMouseEnter={() => setHighlight({ query, index: i })}
                   className={cn(
                     'flex cursor-pointer items-center gap-3 px-3 py-2',
                     i === active && 'bg-[var(--color-canvas)]',

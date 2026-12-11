@@ -295,6 +295,30 @@ describe('Portfolio page', () => {
     )
   })
 
+  it('closes only the suggestions on Escape, and drops a picked name when the symbol changes', async () => {
+    vi.mocked(api.searchSymbols).mockResolvedValue([
+      { symbol: 'AAPL', name: 'Apple Inc.', assetClass: 'us', currency: 'USD', exchange: 'NASDAQ' },
+    ])
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByText('฿395,250')
+
+    await user.click(screen.getByRole('button', { name: /new holding/i }))
+    const field = screen.getByRole('combobox', { name: /symbol/i })
+    await user.type(field, 'apple')
+    await screen.findByRole('option', { name: /AAPL/ })
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /add holding/i })).toBeInTheDocument()
+
+    await user.clear(field)
+    await user.type(field, 'apple')
+    await user.click(await screen.findByRole('option', { name: /AAPL/ }))
+    expect(screen.getByLabelText('Name (optional)')).toHaveValue('Apple Inc.')
+    await user.type(field, 'X')
+    expect(screen.getByLabelText('Name (optional)')).toHaveValue('')
+  })
+
   it('says so when the symbol search is down, and still saves a typed symbol', async () => {
     vi.mocked(api.searchSymbols).mockRejectedValue(new Error('down'))
     const user = userEvent.setup()
@@ -345,6 +369,25 @@ describe('Portfolio page', () => {
 
     await user.click(screen.getByRole('button', { name: /clear search/i }))
     expect(screen.getByRole('region', { name: 'Thai Stocks' })).toBeInTheDocument()
+  })
+
+  it('drops a leftover search when the box goes away', async () => {
+    const many = (id: string, accountId: string): Holding => ({ ...ptt, id, symbol: id.toUpperCase(), accountId })
+    const all = [many('a1', 'settrade'), many('a2', 'settrade'), many('b1', 'ibkr'), many('b2', 'ibkr')]
+    vi.mocked(accountsApi.listAccounts).mockResolvedValue([settrade, ibkr])
+    vi.mocked(api.getPortfolio).mockImplementation(async (accountId) => ({
+      ...portfolio,
+      holdings: accountId ? all.filter((h) => h.accountId === accountId) : all,
+    }))
+    const user = userEvent.setup()
+    renderPage()
+    await user.type(await screen.findByRole('searchbox', { name: /search holdings/i }), 'zzz')
+    expect(screen.getByText('No holdings match "zzz"')).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByRole('combobox', { name: /account/i }), 'ibkr')
+    await waitFor(() => expect(screen.queryByRole('searchbox')).not.toBeInTheDocument())
+    expect(screen.queryByText(/No holdings match/)).not.toBeInTheDocument()
+    expect(screen.getByText('B1')).toBeInTheDocument()
   })
 
   it('requires a price when automatic prices are off or unavailable', async () => {

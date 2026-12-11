@@ -3,7 +3,7 @@ import { t } from '@/lib/i18n'
 // JSON handling, error mapping, and transparent access-token refresh on 401.
 import { clearTokens, refreshSession } from './auth'
 
-const BASE_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000').replace(
+export const BASE_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000').replace(
   /\/$/,
   '',
 )

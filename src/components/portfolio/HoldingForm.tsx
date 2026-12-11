@@ -183,7 +183,14 @@ export function HoldingForm({
             enabled={!initial && assetClass !== 'gold' && assetClass !== 'cash'}
             error={fieldError('symbol')}
             value={symbol}
-            onChange={setSymbol}
+            onChange={(text) => {
+              setSymbol(text)
+              // A new symbol: drop the name the last pick filled in.
+              if (pickedName !== null) {
+                if (name === pickedName) setName('')
+                setPickedName(null)
+              }
+            }}
             onPick={(m) => {
               setSymbol(m.symbol)
               if (!name.trim() || name === pickedName) {

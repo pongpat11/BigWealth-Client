@@ -312,7 +312,10 @@ function HoldingsTab({
 }) {
   // Text in the holdings search box; non-empty shows one flat list of matches.
   const [query, setQuery] = useState('')
-  const needle = query.trim().toLowerCase()
+  // The box shows from 4 holdings; with fewer (a narrower filter, a delete)
+  // a leftover query must not hide the list with no way to clear it.
+  const searchable = portfolio.holdings.length > 3
+  const needle = searchable ? query.trim().toLowerCase() : ''
   const matches = useMemo(() => {
     if (!needle) return []
     return sortHoldings(
@@ -484,7 +487,7 @@ function HoldingsTab({
           )}
         </div>
       )}
-      {portfolio.holdings.length > 3 && (
+      {searchable && (
         <div className="relative">
           <Search
             size={16}
