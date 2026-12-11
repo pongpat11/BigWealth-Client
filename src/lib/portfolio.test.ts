@@ -105,6 +105,7 @@ describe('groupByAccount', () => {
   it('has no gain when nothing converts to baht', () => {
     const [group] = groupByAccount([inAccount(h('AAPL', null, null), 'ks', { costBasisTHB: null })])
     expect(group.gainPct).toBeNull()
+    expect(group.converted).toBe(false)
     expect(group.mix).toEqual([])
   })
 

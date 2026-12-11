@@ -152,16 +152,21 @@ function holdingGroups(holdings: Holding[]) {
 /** Colour of the "no account" group: a neutral grey, so it never matches an account's colour. */
 const NO_ACCOUNT_COLOR = '#94a3b8'
 
-/** Name and colour of an account group's account (or of the unassigned group). */
-function groupAccount(group: AccountGroup, accounts: Account[] | null) {
+/** Colour of an account group whose account isn't known yet (no guessed colour that would then change). */
+const PENDING_ACCOUNT_COLOR = '#cbd5e1'
+
+/**
+ * Name and colour of an account group's account (or of the unassigned group).
+ * `accountsFailed`: the account list could not load, so its names are unknown.
+ */
+function groupAccount(group: AccountGroup, accounts: Account[] | null, accountsFailed: boolean) {
   if (group.accountId === null) return { name: t('No account'), institution: null, color: NO_ACCOUNT_COLOR }
-  const account = accounts?.find((a) => a.id === group.accountId)
+  if (accounts === null) {
+    return { name: accountsFailed ? t('Account') : t('Loading…'), institution: null, color: PENDING_ACCOUNT_COLOR }
+  }
+  const account = accounts.find((a) => a.id === group.accountId)
   if (!account) {
-    return {
-      name: accounts === null ? t('Loading…') : t('Deleted account'),
-      institution: null,
-      color: accountColor({ id: group.accountId }),
-    }
+    return { name: t('Deleted account'), institution: null, color: accountColor({ id: group.accountId }) }
   }
   return { name: account.name, institution: account.institution, color: accountColor(account) }
 }
@@ -170,6 +175,7 @@ function groupAccount(group: AccountGroup, accounts: Account[] | null) {
 function AccountSection({
   group,
   accounts,
+  accountsFailed,
   pct,
   sortBy,
   open,
@@ -178,6 +184,7 @@ function AccountSection({
 }: {
   group: AccountGroup
   accounts: Account[] | null
+  accountsFailed: boolean
   /** Whole percent of the portfolio. */
   pct: number
   sortBy: HoldingSort
@@ -185,13 +192,15 @@ function AccountSection({
   onToggle: () => void
   search: string
 }) {
-  const { name, institution, color } = groupAccount(group, accounts)
+  const { name, institution, color } = groupAccount(group, accounts, accountsFailed)
   const bodyId = `portfolio-account-${group.accountId ?? 'none'}`
   const mixPct = roundPercents(group.mix.map((m) => m.valueTHB))
+  const mixTotal = group.mix.reduce((sum, m) => sum + m.valueTHB, 0)
   const details = [
     institution,
     group.holdings.length === 1 ? t('1 item') : t('{n} items', { n: group.holdings.length }),
-    t('{pct}% of portfolio', { pct }),
+    // Nothing in baht (no exchange rate): no share to speak of.
+    group.converted && t('{pct}% of portfolio', { pct }),
   ].filter(Boolean)
   const arrow = group.gainPct === null ? '' : group.gainPct > 0 ? '▲ ' : group.gainPct < 0 ? '▼ ' : ''
   return (
@@ -221,7 +230,7 @@ function AccountSection({
           <span className="flex shrink-0 items-start gap-2">
             <span className="text-right">
               <span className="tnum block text-[15px] font-bold text-[var(--color-ink)]">
-                {formatTHB(group.valueTHB)}
+                {group.converted ? formatTHB(group.valueTHB) : '—'}
               </span>
               <span className={`tnum block text-xs font-medium ${gainTone(group.gainPct)}`}>
                 {group.gainPct === null ? '—' : `${arrow}${formatPercent(group.gainPct)}`}
@@ -247,7 +256,7 @@ function AccountSection({
                 key={m.assetClass}
                 className="h-full"
                 style={{
-                  width: `${(m.valueTHB / group.valueTHB) * 100}%`,
+                  width: `${(m.valueTHB / mixTotal) * 100}%`,
                   background: ASSET_CLASS_META[m.assetClass].color,
                 }}
               />
@@ -278,6 +287,7 @@ function HoldingsTab({
   portfolio,
   accountNames,
   accounts,
+  accountsFailed,
   sortBy,
   onSortChange,
   groupBy,
@@ -289,6 +299,8 @@ function HoldingsTab({
   accountNames?: Map<string, string>
   /** Investment accounts, for the by-account view (null while loading). */
   accounts: Account[] | null
+  /** The account list could not load (names unknown). */
+  accountsFailed: boolean
   sortBy: HoldingSort
   onSortChange: (s: HoldingSort) => void
   groupBy: HoldingGroupBy
@@ -308,7 +320,7 @@ function HoldingsTab({
     ? accountGroups
         .filter((g) => g.valueTHB > 0)
         .map((g) => {
-          const { name, color } = groupAccount(g, accounts)
+          const { name, color } = groupAccount(g, accounts, accountsFailed)
           return { key: g.accountId ?? 'none', label: name, color, valueTHB: g.valueTHB }
         })
     : portfolio.allocation.map((s) => ({
@@ -464,6 +476,7 @@ function HoldingsTab({
               key={key}
               group={group}
               accounts={accounts}
+              accountsFailed={accountsFailed}
               pct={groupPct[i]}
               sortBy={sortBy}
               open={!folded.has(key)}
@@ -774,11 +787,13 @@ export function Portfolio() {
   // `?group=` wins over the remembered choice; narrowed to one account there
   // is nothing to group, so the list goes by asset class.
   const groupParam = params.get('group')
+  // The remembered choice, read once per visit.
+  const [savedGroupBy, setSavedGroupBy] = useState<HoldingGroupBy>(storedGroupBy)
   const groupBy: HoldingGroupBy = accountFilter
     ? 'class'
     : isGroupBy(groupParam)
       ? groupParam
-      : storedGroupBy()
+      : savedGroupBy
   const search = params.toString() ? `?${params.toString()}` : ''
   // Holdings deleted but still inside their undo window.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
@@ -982,6 +997,7 @@ export function Portfolio() {
   }
 
   function changeGroupBy(next: HoldingGroupBy) {
+    setSavedGroupBy(next)
     try {
       localStorage.setItem(GROUP_KEY, next)
     } catch {
@@ -1200,6 +1216,7 @@ export function Portfolio() {
               portfolio={shown}
               accountNames={accountFilter ? undefined : accountNames}
               accounts={accounts}
+              accountsFailed={accountsFailed}
               sortBy={sortBy}
               onSortChange={setSortBy}
               groupBy={groupBy}

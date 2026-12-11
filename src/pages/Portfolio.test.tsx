@@ -110,6 +110,8 @@ const dividends: DividendList = {
 describe('Portfolio page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // The remembered grouping must not leak from one test into the next.
+    localStorage.clear()
     vi.mocked(api.getPortfolio).mockResolvedValue(portfolio)
     vi.mocked(api.listDividends).mockResolvedValue(dividends)
     vi.mocked(api.syncDividends).mockResolvedValue({ created: 0 })
@@ -615,7 +617,30 @@ describe('Portfolio page', () => {
       await user.click(header)
       expect(header).toHaveAttribute('aria-expanded', 'false')
       expect(within(ks).queryByText('PTT')).not.toBeInTheDocument()
-      localStorage.clear()
+    })
+
+    it('names accounts plainly when the account list fails to load', async () => {
+      vi.mocked(accountsApi.listAccounts).mockRejectedValue(new Error('offline'))
+      vi.mocked(api.getPortfolio).mockResolvedValue(linked)
+      renderPage('/portfolio?group=account')
+      expect(await screen.findByRole('region', { name: 'Account' })).toBeInTheDocument()
+      expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
+    })
+
+    it('shows no baht figure for an account with nothing converted', async () => {
+      vi.mocked(api.getPortfolio).mockResolvedValue({
+        ...portfolio,
+        unconvertedCount: 1,
+        holdings: [
+          { ...ptt, accountId: 'settrade' },
+          { ...voo, accountId: 'ibkr', marketValueTHB: null, costBasisTHB: null, gainPct: null },
+        ],
+      })
+      vi.mocked(accountsApi.listAccounts).mockResolvedValue([settrade, ibkr])
+      renderPage('/portfolio?group=account')
+      const us = await screen.findByRole('region', { name: 'IBKR' })
+      expect(within(us).getByText('1 item')).toBeInTheDocument()
+      expect(within(us).queryByText('฿0')).not.toBeInTheDocument()
     })
 
     it('opens grouped by account from ?group=account and hides the switch for one account', async () => {

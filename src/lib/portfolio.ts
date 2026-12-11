@@ -453,6 +453,8 @@ export interface AccountGroup {
   accountId: string | null
   holdings: Holding[]
   valueTHB: number
+  /** Whether any of its holdings has a baht value (false: all USD and no exchange rate). */
+  converted: boolean
   /** Gain vs cost of the holdings that convert to baht; null when none do or cost is 0. */
   gainPct: number | null
   /** Baht value per asset class, largest first (for the mix bar). */
@@ -479,6 +481,7 @@ export function groupByAccount(holdings: Holding[]): AccountGroup[] {
       accountId,
       holdings: rows,
       valueTHB: totalValueTHB(rows),
+      converted: rows.some((h) => h.marketValueTHB !== null),
       gainPct: cost > 0 ? (gain / cost) * 100 : null,
       mix: [...mix]
         .filter(([, valueTHB]) => valueTHB > 0)
