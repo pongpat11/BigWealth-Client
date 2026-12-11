@@ -18,6 +18,7 @@ vi.mock('@/lib/portfolio', async (importOriginal) => ({
   deleteHoldingEvent: vi.fn(),
   createHolding: vi.fn(),
   updateHolding: vi.fn(),
+  searchSymbols: vi.fn(async () => []),
 }))
 vi.mock('@/lib/accounts', () => ({ listAccounts: vi.fn() }))
 
@@ -388,7 +389,7 @@ describe('New holding as a purchase', () => {
     render(
       <HoldingForm accounts={[settrade]} accountsFailed={false} onDone={() => {}} onClose={() => {}} />,
     )
-    await user.type(screen.getByLabelText('Symbol'), 'scb')
+    await user.type(screen.getByLabelText(/^symbol/i), 'scb')
     await user.type(screen.getByLabelText('Quantity'), '100')
     await user.type(screen.getByLabelText('Average cost / unit'), '120')
     await user.click(screen.getByRole('checkbox', { name: /Bought just now/ }))

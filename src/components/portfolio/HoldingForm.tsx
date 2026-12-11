@@ -23,6 +23,7 @@ import {
 } from '@/lib/portfolio'
 import type { Currency } from '@/types'
 import { AccountField, Message } from './shared'
+import { SymbolSearch } from './SymbolSearch'
 import {
   convertAmount,
   CURRENCIES,
@@ -66,6 +67,9 @@ export function HoldingForm({
       : startingAccount(accounts, defaultAccountId))
   const [symbol, setSymbol] = useState(initial?.symbol ?? '')
   const [name, setName] = useState(initial?.name ?? '')
+  // The name a search pick filled in, replaced by the next pick but never
+  // over what the user typed.
+  const [pickedName, setPickedName] = useState<string | null>(null)
   const [assetClass, setAssetClass] = useState<AssetClass>(initial?.assetClass ?? 'set')
   const [currency, setCurrency] = useState<Currency>(initial?.currency ?? 'THB')
   const initialUnit = initial ? goldUnitOf(initial) : null
@@ -166,22 +170,46 @@ export function HoldingForm({
             onChange={setPickedAccount}
             error={fieldError('account')}
           />
+          <SymbolSearch
+            id="holding-symbol"
+            label={initial ? t('Symbol') : t('Symbol or company name')}
+            placeholder={
+              initial
+                ? t('e.g. PTT')
+                : assetClass === 'fund'
+                  ? t('e.g. K-USA-A(A)')
+                  : t('Search, e.g. PTT or Apple')
+            }
+            enabled={!initial && assetClass !== 'gold' && assetClass !== 'cash'}
+            error={fieldError('symbol')}
+            value={symbol}
+            onChange={(text) => {
+              setSymbol(text)
+              // A new symbol: drop the name the last pick filled in.
+              if (pickedName !== null) {
+                if (name === pickedName) setName('')
+                setPickedName(null)
+              }
+            }}
+            onPick={(m) => {
+              setSymbol(m.symbol)
+              if (!name.trim() || name === pickedName) {
+                setName(m.name ?? '')
+                setPickedName(m.name ?? '')
+              }
+              setAssetClass(m.assetClass)
+              setCurrency(m.currency)
+              if (error?.field === 'symbol') setError(null)
+            }}
+          />
+          <Input
+            id="holding-name"
+            label={t('Name (optional)')}
+            placeholder={t('e.g. PTT PCL')}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
           <div className="grid grid-cols-2 gap-3">
-            <Input
-              id="holding-symbol"
-              label={t('Symbol')}
-              placeholder={assetClass === 'fund' ? t('e.g. K-USA-A(A)') : t('e.g. PTT')}
-              error={fieldError('symbol')}
-              value={symbol}
-              onChange={(e) => setSymbol(e.target.value)}
-            />
-            <Input
-              id="holding-name"
-              label={t('Name (optional)')}
-              placeholder={t('e.g. PTT PCL')}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
             <div className="flex flex-col gap-1.5">
               <label htmlFor="holding-class" className={labelClass}>
                 {t('Asset class')}
