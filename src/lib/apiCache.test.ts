@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiFetch } from './api'
-import { cachedGet, clearApiCache, FRESH_MS } from './apiCache'
+import { cachedGet, clearApiCache, FRESH_MS, trackWrite, WRITE_WAIT_MS } from './apiCache'
 
 function jsonResponse(status: number, body: unknown) {
   return {
@@ -56,6 +56,62 @@ describe('cachedGet', () => {
     await cachedGet('/x', load)
     clearApiCache()
     expect(await cachedGet('/x', load)).toBe('b')
+  })
+})
+
+describe('reads during a write', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('wait for the write, then ask the server', async () => {
+    const load = vi.fn().mockResolvedValueOnce('before').mockResolvedValueOnce('after')
+    await cachedGet('/x', load)
+    let finish: () => void = () => {}
+    void trackWrite(new Promise<void>((r) => (finish = r)))
+    const read = cachedGet('/x', load)
+    await Promise.resolve()
+    // Not answered from the cache, and not sent before the write is done.
+    expect(load).toHaveBeenCalledTimes(1)
+    finish()
+    expect(await read).toBe('after')
+  })
+
+  it('wait for a failed write too', async () => {
+    const load = vi.fn().mockResolvedValue('ok')
+    let fail: (e: Error) => void = () => {}
+    const write = trackWrite(new Promise<void>((_, r) => (fail = r)))
+    const read = cachedGet('/x', load)
+    fail(new Error('400'))
+    await expect(write).rejects.toThrow('400')
+    expect(await read).toBe('ok')
+  })
+
+  it('give up waiting on a write that hangs, and read past the cache', async () => {
+    vi.useFakeTimers()
+    const load = vi.fn().mockResolvedValue('fresh')
+    void trackWrite(new Promise<void>(() => {}))
+    const read = cachedGet('/x', load)
+    await vi.advanceTimersByTimeAsync(WRITE_WAIT_MS)
+    expect(await read).toBe('fresh')
+  })
+})
+
+describe('cache housekeeping', () => {
+  it('clears when the app comes back to the foreground', async () => {
+    const load = vi.fn().mockResolvedValueOnce('a').mockResolvedValueOnce('b')
+    await cachedGet('/x', load)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(await cachedGet('/x', load)).toBe('b')
+  })
+
+  it('drops stale entries once there are many', async () => {
+    const load = vi.fn().mockResolvedValue('v')
+    for (let i = 0; i < 50; i++) await cachedGet(`/old/${i}`, load, { now: 0 })
+    await cachedGet('/new', load, { now: FRESH_MS })
+    // The stale ones were swept, so asking again loads them.
+    await cachedGet('/old/0', load, { now: FRESH_MS })
+    expect(load).toHaveBeenCalledTimes(52)
   })
 })
 

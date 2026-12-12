@@ -2,7 +2,7 @@ import { t } from '@/lib/i18n'
 // Thin fetch wrapper around the BigWealth API. Centralises the base URL,
 // JSON handling, error mapping, and transparent access-token refresh on 401.
 import { clearTokens, refreshSession } from './auth'
-import { cachedGet, clearApiCache } from './apiCache'
+import { cachedGet, trackWrite } from './apiCache'
 
 export const BASE_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000').replace(
   /\/$/,
@@ -42,8 +42,8 @@ const CHANGES_DATA = /^\/(portfolio(\?|$)|holdings\/)/
 export function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', signal, responseType = 'json' } = options
   if (method !== 'GET') {
-    // Whatever was written, cached reads may now be out of date.
-    return request<T>(path, options).finally(clearApiCache)
+    // Whatever is written, cached reads may be out of date: reads wait for it.
+    return trackWrite(request<T>(path, options))
   }
   // Searches that can be cancelled and CSV downloads always go to the server.
   if (signal || responseType !== 'json') return request<T>(path, options)

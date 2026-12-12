@@ -1,8 +1,8 @@
 // Dashboard summary API client — aggregated overview for the home screen.
-import type { Account } from './accounts'
+import { listAccounts, type Account } from './accounts'
 import { apiFetch } from './api'
 import { getAccessToken } from './auth'
-import type { Transaction } from './transactions'
+import { listTransactions, type Transaction } from './transactions'
 
 export interface MonthCashFlow {
   month: string // 'YYYY-MM'
@@ -23,9 +23,9 @@ export interface DashboardSummary {
   monthDelta: number
   /** Last 6 calendar months, oldest first, zero-filled. */
   cashFlow: MonthCashFlow[]
-  /** Every account; sent when asked for (see getHomeScreen). */
+  /** Every account; sent when asked for (see loadHomeScreen). */
   accounts?: Account[]
-  /** The newest transactions; sent when asked for (see getHomeScreen). */
+  /** The newest transactions; sent when asked for (see loadHomeScreen). */
   recentTransactions?: Transaction[]
 }
 
@@ -38,13 +38,41 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
 /** How many recent transactions the home screen lists. */
 export const HOME_RECENT = 4
 
-/**
- * The summary plus every account and the newest transactions, in one
- * request. A server from before the extras existed leaves them out; the
- * caller then asks for them separately.
- */
-export async function getHomeScreen(): Promise<DashboardSummary> {
-  return apiFetch<DashboardSummary>(`/dashboard/summary?accounts=true&recent=${HOME_RECENT}`, {
-    token: getAccessToken() ?? undefined,
-  })
+export interface HomeScreen {
+  summary: DashboardSummary
+  accounts: Account[]
+  /** The newest HOME_RECENT transactions. */
+  recent: Transaction[]
+}
+
+// Whether the server sends the home screen's extras with the summary; null
+// until its first answer. A server from before them is asked separately, in
+// parallel, from then on (until the page reloads).
+let serverSendsExtras: boolean | null = null
+
+/** Forget what the server supports (tests). */
+export function resetHomeScreen(): void {
+  serverSendsExtras = null
+}
+
+/** Everything the home screen shows, in one request where the server allows. */
+export async function loadHomeScreen(): Promise<HomeScreen> {
+  if (serverSendsExtras === false) {
+    const [summary, accounts, recent] = await Promise.all([
+      getDashboardSummary(),
+      listAccounts(),
+      listTransactions(HOME_RECENT),
+    ])
+    return { summary, accounts, recent: recent.slice(0, HOME_RECENT) }
+  }
+  const summary = await apiFetch<DashboardSummary>(
+    `/dashboard/summary?accounts=true&recent=${HOME_RECENT}`,
+    { token: getAccessToken() ?? undefined },
+  )
+  serverSendsExtras = summary.accounts !== undefined && summary.recentTransactions !== undefined
+  const [accounts, recent] = await Promise.all([
+    summary.accounts ?? listAccounts(),
+    summary.recentTransactions ?? listTransactions(HOME_RECENT),
+  ])
+  return { summary, accounts, recent: recent.slice(0, HOME_RECENT) }
 }
