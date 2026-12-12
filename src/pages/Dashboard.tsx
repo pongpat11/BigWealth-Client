@@ -19,7 +19,7 @@ import { Icon } from '@/components/ui/Icon'
 import { ApiError } from '@/lib/api'
 import { me } from '@/lib/auth'
 import { listAccounts, type Account, type AccountType } from '@/lib/accounts'
-import { getDashboardSummary, type DashboardSummary } from '@/lib/dashboard'
+import { getHomeScreen, HOME_RECENT, type DashboardSummary } from '@/lib/dashboard'
 import {
   listTransactions,
   transferRoute,
@@ -109,12 +109,20 @@ export function Dashboard() {
 
   useEffect(() => {
     let active = true
-    Promise.all([getDashboardSummary(), listAccounts(), listTransactions()])
+    // One request; a server without the extras gets asked for them apart.
+    getHomeScreen()
+      .then((s) =>
+        Promise.all([
+          s,
+          s.accounts ?? listAccounts(),
+          s.recentTransactions ?? listTransactions(HOME_RECENT),
+        ]),
+      )
       .then(([s, accs, txs]) => {
         if (!active) return
         setSummary(s)
         setAccounts(accs)
-        setRecent(txs.slice(0, 4))
+        setRecent(txs.slice(0, HOME_RECENT))
       })
       .catch(
         (err) =>

@@ -3,7 +3,10 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
+import { clearApiCache } from '@/lib/apiCache'
 
 afterEach(() => {
   cleanup()
+  // Each test mocks its own responses.
+  clearApiCache()
 })

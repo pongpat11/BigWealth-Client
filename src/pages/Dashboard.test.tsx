@@ -7,7 +7,7 @@ import * as accountsApi from '@/lib/accounts'
 import * as txApi from '@/lib/transactions'
 import * as authApi from '@/lib/auth'
 
-vi.mock('@/lib/dashboard', () => ({ getDashboardSummary: vi.fn() }))
+vi.mock('@/lib/dashboard', () => ({ getHomeScreen: vi.fn(), HOME_RECENT: 4 }))
 vi.mock('@/lib/accounts', () => ({ listAccounts: vi.fn() }))
 vi.mock('@/lib/transactions', () => ({ listTransactions: vi.fn() }))
 vi.mock('@/lib/auth', () => ({ me: vi.fn(), getAccessToken: vi.fn(() => 'token') }))
@@ -83,7 +83,8 @@ function renderDashboard() {
 describe('Dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(dashboardApi.getDashboardSummary).mockResolvedValue(summary)
+    // A server without the extras: the screen asks for them apart.
+    vi.mocked(dashboardApi.getHomeScreen).mockResolvedValue(summary)
     vi.mocked(accountsApi.listAccounts).mockResolvedValue([bank, wallet])
     vi.mocked(txApi.listTransactions).mockResolvedValue([lunch])
     vi.mocked(authApi.me).mockResolvedValue({
@@ -145,5 +146,25 @@ describe('Dashboard', () => {
       await screen.findByRole('button', { name: /add your first account/i }),
     ).toBeInTheDocument()
     expect(screen.queryByText(/net worth/i)).not.toBeInTheDocument()
+  })
+
+  it('asks an older server for the accounts and 4 recent transactions apart', async () => {
+    renderDashboard()
+    expect(await screen.findByText('Lunch — som tam')).toBeInTheDocument()
+    expect(accountsApi.listAccounts).toHaveBeenCalledTimes(1)
+    expect(txApi.listTransactions).toHaveBeenCalledWith(4)
+  })
+
+  it('loads in one request when the summary brings the accounts and recent transactions', async () => {
+    vi.mocked(dashboardApi.getHomeScreen).mockResolvedValue({
+      ...summary,
+      accounts: [bank, wallet],
+      recentTransactions: [lunch],
+    })
+    renderDashboard()
+    expect(await screen.findByText('Lunch — som tam')).toBeInTheDocument()
+    expect(screen.getByText('96%')).toBeInTheDocument()
+    expect(accountsApi.listAccounts).not.toHaveBeenCalled()
+    expect(txApi.listTransactions).not.toHaveBeenCalled()
   })
 })

@@ -2,6 +2,7 @@
 // Tokens live in localStorage for now; a proper session/guard lands with the
 // session-handling task (server issue pairing: client #6).
 import { apiFetch } from './api'
+import { disablePush } from './push'
 
 export interface AuthUser {
   id: string
@@ -89,11 +90,9 @@ export async function changePassword(
 export async function logout(): Promise<void> {
   const refreshToken = localStorage.getItem(REFRESH_KEY)
   // Stop payment reminders (debt names and amounts) reaching this device.
-  // Best effort; push.ts is loaded lazily because it imports this module.
-  const accessToken = getAccessToken()
-  await import('./push')
-    .then(({ disablePush }) => disablePush(accessToken))
-    .catch(() => undefined)
+  // Best effort. (push.ts imports this module too; that cycle is safe because
+  // neither uses the other until a function runs.)
+  await disablePush(getAccessToken()).catch(() => undefined)
   clearTokens()
   if (refreshToken) {
     // Best-effort revoke; ignore failures so logout always succeeds locally.
