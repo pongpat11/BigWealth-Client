@@ -111,9 +111,10 @@ export async function listTransactionPage(
   return { items: page.items, nextCursor: page.nextCursor ?? null }
 }
 
-/** The most recent transactions (first page, unfiltered). */
-export async function listTransactions(): Promise<Transaction[]> {
-  const { items } = await apiFetch<{ items: Transaction[] }>('/transactions', auth())
+/** The most recent transactions (first page, unfiltered; the server's default is 50). */
+export async function listTransactions(limit?: number): Promise<Transaction[]> {
+  const path = limit ? `/transactions?limit=${limit}` : '/transactions'
+  const { items } = await apiFetch<{ items: Transaction[] }>(path, auth())
   return items
 }
 

@@ -24,6 +24,7 @@ import {
 import { reinsert, useUndoableDelete } from '@/lib/useUndoableDelete'
 import { useDeletedHolding } from '@/lib/holdingHandoff'
 import { ApiError } from '@/lib/api'
+import { clearApiCache } from '@/lib/apiCache'
 import { listAccounts, type Account } from '@/lib/accounts'
 import { accountColor } from '@/lib/accountMeta'
 import { formatDate, formatPercent, formatSignedTHB, formatTHB } from '@/lib/format'
@@ -1088,6 +1089,8 @@ export function Portfolio() {
   }
 
   function refresh() {
+    // Asked for fresh prices: nothing may come from the read cache.
+    clearApiCache()
     setRefreshing(true)
     setReloadKey((k) => k + 1)
   }

@@ -2,6 +2,7 @@ import { t } from '@/lib/i18n'
 // Thin fetch wrapper around the BigWealth API. Centralises the base URL,
 // JSON handling, error mapping, and transparent access-token refresh on 401.
 import { clearTokens, refreshSession } from './auth'
+import { cachedGet, trackWrite } from './apiCache'
 
 export const BASE_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000').replace(
   /\/$/,
@@ -35,7 +36,23 @@ interface RequestOptions {
   responseType?: 'json' | 'text'
 }
 
-export async function apiFetch<T>(
+// Reads that refresh stored prices on the server (and so account balances).
+const CHANGES_DATA = /^\/(portfolio(\?|$)|holdings\/)/
+
+export function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = 'GET', signal, responseType = 'json' } = options
+  if (method !== 'GET') {
+    // Whatever is written, cached reads may be out of date: reads wait for it.
+    return trackWrite(request<T>(path, options))
+  }
+  // Searches that can be cancelled and CSV downloads always go to the server.
+  if (signal || responseType !== 'json') return request<T>(path, options)
+  return cachedGet(path, () => request<T>(path, options), {
+    changesData: CHANGES_DATA.test(path),
+  })
+}
+
+async function request<T>(
   path: string,
   options: RequestOptions = {},
   _retried = false,
@@ -74,7 +91,7 @@ export async function apiFetch<T>(
     if (res.status === 401 && token && !_retried && path !== '/auth/refresh') {
       const newToken = await refreshSession().catch(() => null)
       if (newToken) {
-        return apiFetch<T>(path, { ...options, token: newToken }, true)
+        return request<T>(path, { ...options, token: newToken }, true)
       }
       // Refresh failed — the session is dead; the route guard will send the
       // user to /login on the next navigation.

@@ -3,13 +3,9 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Dashboard } from './Dashboard'
 import * as dashboardApi from '@/lib/dashboard'
-import * as accountsApi from '@/lib/accounts'
-import * as txApi from '@/lib/transactions'
 import * as authApi from '@/lib/auth'
 
-vi.mock('@/lib/dashboard', () => ({ getDashboardSummary: vi.fn() }))
-vi.mock('@/lib/accounts', () => ({ listAccounts: vi.fn() }))
-vi.mock('@/lib/transactions', () => ({ listTransactions: vi.fn() }))
+vi.mock('@/lib/dashboard', () => ({ loadHomeScreen: vi.fn() }))
 vi.mock('@/lib/auth', () => ({ me: vi.fn(), getAccessToken: vi.fn(() => 'token') }))
 
 const summary = {
@@ -83,9 +79,11 @@ function renderDashboard() {
 describe('Dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(dashboardApi.getDashboardSummary).mockResolvedValue(summary)
-    vi.mocked(accountsApi.listAccounts).mockResolvedValue([bank, wallet])
-    vi.mocked(txApi.listTransactions).mockResolvedValue([lunch])
+    vi.mocked(dashboardApi.loadHomeScreen).mockResolvedValue({
+      summary,
+      accounts: [bank, wallet],
+      recent: [lunch],
+    })
     vi.mocked(authApi.me).mockResolvedValue({
       id: 'u1',
       email: 'demo@bigwealth.app',
@@ -139,7 +137,7 @@ describe('Dashboard', () => {
   })
 
   it('shows the add-your-first-account CTA when there are no accounts', async () => {
-    vi.mocked(accountsApi.listAccounts).mockResolvedValue([])
+    vi.mocked(dashboardApi.loadHomeScreen).mockResolvedValue({ summary, accounts: [], recent: [] })
     renderDashboard()
     expect(
       await screen.findByRole('button', { name: /add your first account/i }),

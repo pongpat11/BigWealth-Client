@@ -549,6 +549,16 @@ export async function mockFetch<T>(path: string, method: string, body: Body): Pr
       monthDelta: current.income - current.expense,
       cashFlow,
     }
+    // The home screen's extras, as the server sends them.
+    const extras = new URLSearchParams(path.split('?')[1] ?? '')
+    if (extras.get('accounts') === 'true') {
+      summary.accounts = sortedAccounts().map(withCurrentBalance)
+    }
+    const recent = Number(extras.get('recent') ?? 0)
+    if (recent > 0) {
+      const page = await mockFetch<{ items: Transaction[] }>(`/transactions?limit=${recent}`, 'GET', undefined)
+      summary.recentTransactions = page.items.slice(0, recent)
+    }
     return summary as T
   }
 

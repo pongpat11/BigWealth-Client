@@ -18,10 +18,9 @@ import { Button } from '@/components/ui/Button'
 import { Icon } from '@/components/ui/Icon'
 import { ApiError } from '@/lib/api'
 import { me } from '@/lib/auth'
-import { listAccounts, type Account, type AccountType } from '@/lib/accounts'
-import { getDashboardSummary, type DashboardSummary } from '@/lib/dashboard'
+import type { Account, AccountType } from '@/lib/accounts'
+import { loadHomeScreen, type DashboardSummary } from '@/lib/dashboard'
 import {
-  listTransactions,
   transferRoute,
   TRANSFER_COLOR,
   TRANSFER_ICON,
@@ -109,12 +108,12 @@ export function Dashboard() {
 
   useEffect(() => {
     let active = true
-    Promise.all([getDashboardSummary(), listAccounts(), listTransactions()])
-      .then(([s, accs, txs]) => {
+    loadHomeScreen()
+      .then((home) => {
         if (!active) return
-        setSummary(s)
-        setAccounts(accs)
-        setRecent(txs.slice(0, 4))
+        setSummary(home.summary)
+        setAccounts(home.accounts)
+        setRecent(home.recent)
       })
       .catch(
         (err) =>
