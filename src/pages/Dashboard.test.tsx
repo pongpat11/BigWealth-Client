@@ -7,6 +7,7 @@ import * as authApi from '@/lib/auth'
 
 vi.mock('@/lib/dashboard', () => ({ loadHomeScreen: vi.fn() }))
 vi.mock('@/lib/auth', () => ({ me: vi.fn(), getAccessToken: vi.fn(() => 'token') }))
+vi.mock('@/components/HomeReportCard', () => ({ HomeReportCard: () => null }))
 
 const summary = {
   netWorth: 40000,
