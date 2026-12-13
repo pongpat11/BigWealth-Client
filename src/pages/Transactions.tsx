@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { categoryColor, categoryIconColor } from '@/lib/categoryColor'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Check, ListChecks, Plus, Repeat, Search, SlidersHorizontal, Trash2, Upload } from 'lucide-react'
+import { Check, ListChecks, Plus, Repeat, Search, SlidersHorizontal, Tag, Trash2, Upload, X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody } from '@/components/ui/Card'
 import { DateInput, Input } from '@/components/ui/Input'
@@ -14,10 +14,9 @@ import { useUndoableDelete } from '@/lib/useUndoableDelete'
 import { useTransactionChanges } from '@/lib/transactionEvents'
 import {
   browserTimezone,
+  formatDate,
   formatDayHeading,
   formatDateTime,
-  formatTHB,
-  formatTime,
   nowDateTimeLocalValue,
   toDateTimeLocalValue,
 } from '@/lib/format'
@@ -42,16 +41,10 @@ import {
   type TransactionInput,
   type TransactionKind,
 } from '@/lib/transactions'
+import { formatMoney, formatSignedMoney, totalsByCurrency } from '@/lib/transactionTotals'
 
 const CURRENCIES: Currency[] = ['THB', 'USD']
 const FALLBACK_COLOR = '#94a3b8'
-
-function formatMoney(amount: number, currency: string) {
-  if (currency === 'THB') return formatTHB(amount)
-  if (currency === 'USD')
-    return '$' + amount.toLocaleString('en-US', { maximumFractionDigits: 2 })
-  return `${amount.toLocaleString()} ${currency}`
-}
 
 const TYPE_OPTIONS: { value: TransactionKind; label: string }[] = [
   { value: 'expense', label: t('Expense') },
@@ -542,41 +535,34 @@ function TransactionRow({
               aria-label={t('Recurring')}
             />
           )}
+          {/* Labels show in full in the editor; the row only says it has some. */}
+          {tx.labels.length > 0 && (
+            <Tag
+              size={12}
+              className="shrink-0 text-[var(--color-muted)]"
+              aria-label={t('Labels: {names}', { names: tx.labels.map((l) => l.name).join(', ') })}
+            />
+          )}
         </p>
-        <p className="text-xs text-[var(--color-muted)]">
+        <p className="truncate text-xs text-[var(--color-muted)]">
           {categoryLabel}
-          {accountText ? ` · ${accountText}` : ''} ·{' '}
-          {/* Rows sit under a day heading worked out in the browser's zone.
-              The time alone is enough only when the row's own zone shows the
-              same wall-clock date and time; otherwise keep the full date. */}
-          {toDateTimeLocalValue(tx.date, tx.timezone ?? undefined) === toDateTimeLocalValue(tx.date)
-            ? formatTime(tx.date, tx.timezone)
-            : formatDateTime(tx.date, tx.timezone)}
+          {accountText ? ` · ${accountText}` : ''}
+          {/* Rows sit under a day heading worked out in the browser's zone. A
+              row whose own zone shows another calendar date keeps its date. */}
+          {toDateTimeLocalValue(tx.date, tx.timezone ?? undefined).slice(0, 10) !==
+          toDateTimeLocalValue(tx.date).slice(0, 10)
+            ? ` · ${formatDateTime(tx.date, tx.timezone)}`
+            : ''}
         </p>
-        {tx.labels.length > 0 && (
-          <div className="mt-1 flex flex-wrap gap-1">
-            {tx.labels.map((l) => (
-              <span
-                key={l.id}
-                className="rounded-full px-1.5 py-0.5 text-[10px] font-medium"
-                style={{
-                  backgroundColor: (l.color ?? FALLBACK_COLOR) + '20',
-                  color: l.color ?? FALLBACK_COLOR,
-                }}
-              >
-                {l.name}
-              </span>
-            ))}
-          </div>
-        )}
       </div>
       <span
         className={
           'tnum shrink-0 text-sm font-semibold ' +
+          // Income stands out; spending stays calm ink; a transfer is grey.
           (positive
             ? 'text-[var(--color-gain)]'
             : directional
-              ? 'text-[var(--color-loss)]'
+              ? 'text-[var(--color-ink)]'
               : 'text-[var(--color-muted)]')
         }
       >
@@ -679,8 +665,8 @@ export function Transactions() {
     }),
     [type, accountId, categoryId, labelId, currency, from, to, q],
   )
-  const panelFilterCount = [accountId, categoryId, labelId, currency, from, to].filter(Boolean).length
-  const isFiltered = Boolean(type || q || panelFilterCount)
+  const panelFilterCount = [type, accountId, categoryId, labelId, currency, from, to].filter(Boolean).length
+  const isFiltered = Boolean(q || panelFilterCount)
 
   function setParam(key: string, value: string) {
     // A new view: drop the selection so hidden rows can't be deleted by accident.
@@ -751,9 +737,11 @@ export function Transactions() {
     }
   }, [filters])
 
-  // Filter-panel options load only once the panel is opened.
+  // Filter options (and the names on the active-filter chips) load only once
+  // the panel is opened or a filter is on.
+  const needOptions = filtersOpen || panelFilterCount > 0
   useEffect(() => {
-    if (!filtersOpen) return
+    if (!needOptions) return
     let active = true
     listAccounts()
       .then((rows) => active && setAccounts(rows))
@@ -767,7 +755,7 @@ export function Transactions() {
     return () => {
       active = false
     }
-  }, [filtersOpen])
+  }, [needOptions])
 
   async function loadMore() {
     if (!nextCursor) return
@@ -791,6 +779,19 @@ export function Transactions() {
     setSearch('')
     setSelectedIds(new Set())
     setParams({}, { replace: true })
+  }
+
+  function clearDates() {
+    setSelectedIds(new Set())
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('from')
+        next.delete('to')
+        return next
+      },
+      { replace: true },
+    )
   }
 
   function closeForm() {
@@ -886,6 +887,63 @@ export function Transactions() {
 
   const topLevelCategories = categories.filter((c) => !c.parentId)
 
+  // Each active filter as a chip that removes it.
+  const activeFilters: { key: string; label: string; clear: () => void }[] = []
+  if (type) {
+    activeFilters.push({
+      key: 'type',
+      label: TYPE_TABS.find((tab) => tab.value === type)?.label ?? type,
+      clear: () => setParam('type', ''),
+    })
+  }
+  if (accountId) {
+    activeFilters.push({
+      key: 'account',
+      label: accounts.find((a) => a.id === accountId)?.name ?? t('Account'),
+      clear: () => setParam('account', ''),
+    })
+  }
+  if (categoryId) {
+    activeFilters.push({
+      key: 'category',
+      label: categories.find((c) => c.id === categoryId)?.name ?? t('Category'),
+      clear: () => setParam('category', ''),
+    })
+  }
+  if (labelId) {
+    activeFilters.push({
+      key: 'label',
+      label: labels.find((l) => l.id === labelId)?.name ?? t('Label'),
+      clear: () => setParam('label', ''),
+    })
+  }
+  if (currency) {
+    activeFilters.push({
+      key: 'currency',
+      label: t('{currency} only', { currency }),
+      clear: () => setParam('currency', ''),
+    })
+  }
+  if (from || to) {
+    activeFilters.push({
+      key: 'dates',
+      label:
+        from && to
+          ? `${formatDate(from)} – ${formatDate(to)}`
+          : from
+            ? t('From {date}', { date: formatDate(from) })
+            : t('Until {date}', { date: formatDate(to) }),
+      clear: clearDates,
+    })
+  }
+
+  // Money in and out for a filtered view, once every matching row is loaded
+  // (a partial sum would mislead).
+  const filteredTotals =
+    isFiltered && items !== null && items.length > 0 && !nextCursor
+      ? totalsByCurrency(items, accountId || undefined)
+      : null
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -918,22 +976,24 @@ export function Transactions() {
               {/* Icon-only on phones so the header fits next to a long title. */}
               <span className="hidden sm:inline">{t('Import')}</span>
             </Link>
-            <Button
-              size="sm"
-              onClick={() => {
-                if (quickAdd) {
-                  quickAdd()
-                } else if (formOpen && editing === null) {
-                  closeForm()
-                } else {
-                  setEditing(null)
-                  setFormOpen(true)
-                }
-              }}
-            >
-              <Plus size={16} aria-hidden />
-              {t('Add')}
-            </Button>
+            {/* In the app shell the + lives in the tab bar (desktop: the
+                floating button), so the header doesn't repeat it. */}
+            {!quickAdd && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  if (formOpen && editing === null) {
+                    closeForm()
+                  } else {
+                    setEditing(null)
+                    setFormOpen(true)
+                  }
+                }}
+              >
+                <Plus size={16} aria-hidden />
+                {t('Add')}
+              </Button>
+            )}
           </div>
         }
       />
@@ -972,10 +1032,10 @@ export function Transactions() {
           <button
             type="button"
             onClick={() => setFiltersOpen((open) => !open)}
-            aria-expanded={filtersOpen}
+            aria-haspopup="dialog"
             className={
               'flex h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-medium transition-colors ' +
-              (filtersOpen || panelFilterCount > 0
+              (panelFilterCount > 0
                 ? 'border-brand-600 bg-brand-500/10 text-brand-700'
                 : 'border-[var(--color-line)] bg-[var(--color-surface)] text-[var(--color-muted)]')
             }
@@ -986,33 +1046,98 @@ export function Transactions() {
           </button>
         </div>
 
-        <div className="flex gap-2" role="group" aria-label={t('Transaction type')}>
-          {TYPE_TABS.map((tab) => (
-            <button
-              key={tab.label}
-              type="button"
-              aria-pressed={type === tab.value}
-              onClick={() => setParam('type', tab.value)}
-              style={
-                type === tab.value && tab.value
-                  ? { backgroundColor: TYPE_FILL[tab.value], borderColor: TYPE_FILL[tab.value] }
-                  : undefined
-              }
-              className={
-                'flex-1 rounded-xl py-2 text-sm font-semibold transition-colors ' +
-                (type === tab.value
-                  ? 'bg-brand-600 text-white border border-transparent'
-                  : 'bg-[var(--color-surface)] text-[var(--color-muted)] border border-[var(--color-line)]')
-              }
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        {(activeFilters.length > 0 || filteredTotals) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {activeFilters.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={f.clear}
+                aria-label={t('Remove filter: {name}', { name: f.label })}
+                className="inline-flex h-8 max-w-full items-center gap-1 rounded-full bg-brand-500/10 pl-3 pr-2 text-[13px] font-semibold text-brand-700 hover:bg-brand-500/20"
+              >
+                <span className="truncate">{f.label}</span>
+                <X size={14} aria-hidden className="shrink-0" />
+              </button>
+            ))}
+            {activeFilters.length > 1 && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="h-8 px-1 text-[13px] font-medium text-[var(--color-muted)] hover:text-[var(--color-ink)]"
+              >
+                {t('Clear all')}
+              </button>
+            )}
+            {filteredTotals && (
+              <p className="tnum ml-auto text-xs text-[var(--color-muted)]">
+                {t('{count} transactions', { count: items?.length ?? 0 })}
+                {filteredTotals.map((total) => (
+                  <span key={total.currency}>
+                    {total.inflow > 0 && (
+                      <>
+                        {' · '}
+                        {t('In')}{' '}
+                        <span className="font-semibold text-[var(--color-gain)]">
+                          {formatSignedMoney(total.inflow, total.currency)}
+                        </span>
+                      </>
+                    )}
+                    {total.outflow > 0 && (
+                      <>
+                        {' · '}
+                        {t('Out')}{' '}
+                        <span className="font-semibold text-[var(--color-ink)]">
+                          {formatSignedMoney(-total.outflow, total.currency)}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                ))}
+              </p>
+            )}
+          </div>
+        )}
 
         {filtersOpen && (
-          <Card>
-            <CardBody className="grid grid-cols-2 gap-3">
+          <Sheet label={t('Filters')} onClose={() => setFiltersOpen(false)}>
+            <Card>
+              <CardBody className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-semibold text-[var(--color-ink)]">{t('Filters')}</p>
+                  {panelFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={clearFilters}
+                      className="text-sm font-medium text-brand-600 hover:text-brand-700"
+                    >
+                      {t('Clear filters')}
+                    </button>
+                  )}
+                </div>
+                <div
+                  className="grid grid-cols-4 gap-1 rounded-xl bg-[var(--color-canvas)] p-1"
+                  role="group"
+                  aria-label={t('Transaction type')}
+                >
+                  {TYPE_TABS.map((tab) => (
+                    <button
+                      key={tab.label}
+                      type="button"
+                      aria-pressed={type === tab.value}
+                      onClick={() => setParam('type', tab.value)}
+                      className={
+                        'h-9 rounded-lg text-sm font-semibold transition-colors ' +
+                        (type === tab.value
+                          ? 'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-sm'
+                          : 'text-[var(--color-muted)]')
+                      }
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
               <div className="col-span-2 flex flex-col gap-1.5 sm:col-span-1">
                 <label htmlFor="filter-account" className="text-[13px] font-medium text-[var(--color-muted)]">
                   {t('In account')}
@@ -1125,8 +1250,13 @@ export function Transactions() {
                   className={selectClass}
                 />
               </div>
-            </CardBody>
-          </Card>
+                </div>
+                <Button className="w-full" onClick={() => setFiltersOpen(false)}>
+                  {t('Show results')}
+                </Button>
+              </CardBody>
+            </Card>
+          </Sheet>
         )}
       </div>
 
@@ -1186,7 +1316,7 @@ export function Transactions() {
                 ? t('No transactions match these filters.')
                 : t('No transactions yet. Add your first one.')}
             </p>
-            {isFiltered && (
+            {isFiltered ? (
               <button
                 type="button"
                 onClick={clearFilters}
@@ -1194,6 +1324,13 @@ export function Transactions() {
               >
                 {t('Clear filters')}
               </button>
+            ) : (
+              quickAdd && (
+                <Button size="sm" onClick={quickAdd}>
+                  <Plus size={16} aria-hidden />
+                  {t('Add transaction')}
+                </Button>
+              )
             )}
           </CardBody>
         </Card>
@@ -1201,11 +1338,25 @@ export function Transactions() {
 
       {items !== null &&
         items.length > 0 &&
-        groupByDay(items).map((group) => (
+        groupByDay(items).map((group, index, groups) => {
+          // The oldest day shown may go on in the next page: no partial net.
+          const net =
+            nextCursor && index === groups.length - 1
+              ? []
+              : totalsByCurrency(group.rows, accountId || undefined)
+          return (
           <section key={group.heading} aria-label={group.heading} className="space-y-1.5">
-            <h2 className="px-1 text-[11px] font-semibold uppercase tracking-widest text-[var(--color-muted)]">
-              {group.heading}
-            </h2>
+            <div className="flex items-baseline justify-between gap-2 px-1">
+              <h2 className="text-[11px] font-semibold uppercase tracking-widest text-[var(--color-muted)]">
+                {group.heading}
+              </h2>
+              {net.length > 0 && (
+                <p className="tnum text-xs font-semibold text-[var(--color-muted)]">
+                  <span className="sr-only">{t('Net')} </span>
+                  {net.map((n) => formatSignedMoney(n.net, n.currency)).join(' · ')}
+                </p>
+              )}
+            </div>
             <Card>
               <CardBody className="divide-y divide-[var(--color-line)] py-0">
                 {group.rows.map((tx) => (
@@ -1228,7 +1379,8 @@ export function Transactions() {
               </CardBody>
             </Card>
           </section>
-        ))}
+          )
+        })}
 
       {items !== null && nextCursor && (
         <Button

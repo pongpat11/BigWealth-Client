@@ -75,6 +75,14 @@ function renderPage(url = '/transactions') {
   )
 }
 
+/** Choose a type in the filter sheet and close it. */
+async function pickType(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+  await user.click(screen.getByRole('button', { name: /^filters/i }))
+  const sheet = within(screen.getByRole('dialog', { name: 'Filters' }))
+  await user.click(sheet.getByRole('button', { name }))
+  await user.click(sheet.getByRole('button', { name: 'Show results' }))
+}
+
 describe('Transactions page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -102,8 +110,9 @@ describe('Transactions page', () => {
         expect.objectContaining({ type: 'expense', labelId: 'trip' }),
       ),
     )
-    // Counted as an active filter alongside the dates.
-    expect(await screen.findByText('(3)')).toBeInTheDocument()
+    // Counted as an active filter alongside the type and dates, and shown as a chip.
+    expect(await screen.findByText('(4)')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Remove filter: Trip' })).toBeInTheDocument()
   })
 
   it('keeps a THB-only filter from a report link, and an unknown label visible', async () => {
@@ -141,7 +150,9 @@ describe('Transactions page', () => {
       </MemoryRouter>,
     )
     await screen.findByText(/no transactions yet/i)
-    await user.click(screen.getByRole('button', { name: /^add$/i }))
+    // The shell's + covers adding, so the header has no Add of its own.
+    expect(screen.queryByRole('button', { name: /^add$/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Add transaction' }))
     expect(await screen.findByRole('dialog', { name: 'Quick add' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'New transaction' })).not.toBeInTheDocument()
   })
@@ -266,7 +277,7 @@ describe('Transactions page', () => {
     await user.click(screen.getByRole('button', { name: /delete selected/i }))
     // The server hasn't been told yet, so the next fetch still returns the row.
     vi.mocked(api.listTransactionPage).mockResolvedValue(page([sample]))
-    await user.click(screen.getByRole('button', { name: /^expense$/i }))
+    await pickType(user, /^expense$/i)
     await waitFor(() =>
       expect(api.listTransactionPage).toHaveBeenLastCalledWith(
         expect.objectContaining({ type: 'expense' }),
@@ -286,7 +297,7 @@ describe('Transactions page', () => {
     await user.click(screen.getByRole('button', { name: /select all/i }))
     await user.click(screen.getByRole('button', { name: /delete selected/i }))
     vi.mocked(api.listTransactionPage).mockResolvedValue(page([income]))
-    await user.click(screen.getByRole('button', { name: /^income$/i }))
+    await pickType(user, /^income$/i)
     await waitFor(() =>
       expect(api.listTransactionPage).toHaveBeenLastCalledWith(
         expect.objectContaining({ type: 'income' }),
@@ -325,12 +336,12 @@ describe('Transactions page', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('shows label chips on a transaction row', async () => {
+  it('marks a row that has labels', async () => {
     vi.mocked(api.listTransactionPage).mockResolvedValue(page([
       { ...sample, labels: [{ id: 'l1', name: 'Work', color: '#6366f1' }] },
     ]))
     renderPage()
-    expect(await screen.findByText('Work')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Labels: Work')).toBeInTheDocument()
   })
 
   it('toggles a label in the form and includes it when saving', async () => {
@@ -516,16 +527,27 @@ describe('Transactions page', () => {
     expect(filters.to).toBe(new Date(2026, 7, 1).toISOString())
   })
 
-  it('filters by type from the segmented control', async () => {
+  it('filters by type from the filter sheet, and removes it from its chip', async () => {
     vi.mocked(api.listTransactionPage).mockResolvedValue(page([sample]))
     const user = userEvent.setup()
     renderPage()
     await screen.findByText('Lunch — som tam')
 
-    await user.click(screen.getByRole('button', { name: 'Income' }))
+    await user.click(screen.getByRole('button', { name: /^filters/i }))
+    const sheet = within(screen.getByRole('dialog', { name: 'Filters' }))
+    await user.click(sheet.getByRole('button', { name: 'Income' }))
+    await user.click(sheet.getByRole('button', { name: 'Show results' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await waitFor(() =>
       expect(api.listTransactionPage).toHaveBeenLastCalledWith(
         expect.objectContaining({ type: 'income' }),
+      ),
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Income' }))
+    await waitFor(() =>
+      expect(api.listTransactionPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: undefined }),
       ),
     )
   })
@@ -554,7 +576,10 @@ describe('Transactions page', () => {
     renderPage()
 
     await user.click(await screen.findByRole('button', { name: /load more/i }))
-    await user.click(screen.getByRole('button', { name: 'Income' }))
+    await user.click(screen.getByRole('button', { name: /^filters/i }))
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'Filters' })).getByRole('button', { name: 'Income' }),
+    )
     await waitFor(() =>
       expect(api.listTransactionPage).toHaveBeenLastCalledWith(
         expect.objectContaining({ type: 'income' }),
@@ -596,5 +621,34 @@ describe('Transactions page', () => {
     expect(screen.getByText('Lunch — som tam')).toBeInTheDocument()
     expect(api.listTransactionPage).toHaveBeenLastCalledWith(expect.any(Object), '1')
     expect(screen.queryByRole('button', { name: /load more/i })).not.toBeInTheDocument()
+  })
+
+  it("shows each day's net beside its heading, leaving out transfers", async () => {
+    vi.mocked(api.listTransactionPage).mockResolvedValue(
+      page([
+        sample,
+        { ...sample, id: '2', type: 'income', amount: 1000, note: 'Refund' },
+        { ...sample, id: '3', type: 'transfer', amount: 5000, toAccountId: 'b', note: 'Move' },
+      ]),
+    )
+    renderPage()
+    const today = await screen.findByRole('region', { name: 'Today' })
+    expect(within(today).getByText(/\+฿815/)).toBeInTheDocument()
+  })
+
+  it('totals a filtered view once every row is loaded', async () => {
+    vi.mocked(api.listTransactionPage).mockResolvedValue(
+      page([sample, { ...sample, id: '2', amount: 15, note: 'Water' }]),
+    )
+    renderPage('/transactions?type=expense')
+    const summary = (await screen.findByText(/2 transactions/)).closest('p')!
+    expect(within(summary).getByText('−฿200')).toBeInTheDocument()
+  })
+
+  it('shows no partial total while more rows are left to load', async () => {
+    vi.mocked(api.listTransactionPage).mockResolvedValue(page([sample], 'next'))
+    renderPage('/transactions?type=expense')
+    await screen.findByText('Lunch — som tam')
+    expect(screen.queryByText(/1 transactions/)).not.toBeInTheDocument()
   })
 })
