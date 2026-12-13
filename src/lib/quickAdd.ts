@@ -157,6 +157,41 @@ export function rankCategories(
     .sort((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0) || a.name.localeCompare(b.name))
 }
 
+/** Lower case, single spaces, trimmed: how notes are compared. */
+function normalizeNote(note: string): string {
+  return note.trim().toLowerCase().replace(/\s+/g, ' ')
+}
+
+/**
+ * The category a note points to, from past entries of `kind`: the one used
+ * most with a note that starts with what was typed (or, from three characters,
+ * contains it), with its most used sub-category. Null for fewer than two
+ * characters, no match, or a tie at the top.
+ */
+export function guessCategory(
+  note: string,
+  history: Transaction[],
+  kind: 'income' | 'expense',
+): { categoryId: string; subCategoryId: string | null } | null {
+  const needle = normalizeNote(note)
+  if (needle.length < 2) return null
+  const uses = new Map<string, { count: number; subs: Map<string, number> }>()
+  for (const tx of history) {
+    if (tx.type !== kind || !tx.categoryId || !tx.note) continue
+    const hay = normalizeNote(tx.note)
+    if (!hay.startsWith(needle) && !(needle.length >= 3 && hay.includes(needle))) continue
+    const entry = uses.get(tx.categoryId) ?? { count: 0, subs: new Map<string, number>() }
+    entry.count += 1
+    if (tx.subCategoryId) entry.subs.set(tx.subCategoryId, (entry.subs.get(tx.subCategoryId) ?? 0) + 1)
+    uses.set(tx.categoryId, entry)
+  }
+  const ranked = [...uses].sort((a, b) => b[1].count - a[1].count)
+  if (ranked.length === 0 || (ranked.length > 1 && ranked[0][1].count === ranked[1][1].count)) return null
+  const [categoryId, { subs }] = ranked[0]
+  const sub = [...subs].sort((a, b) => b[1] - a[1])[0]
+  return { categoryId, subCategoryId: sub?.[0] ?? null }
+}
+
 /** Accounts, the ones you use most for `type` first (stable otherwise). */
 export function rankAccounts(
   accounts: Account[],
