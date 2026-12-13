@@ -182,6 +182,31 @@ describe('Reports page', () => {
       expect(screen.getByRole('heading', { name: 'July 2026' })).toBeInTheDocument()
     })
 
+    it('says when the six months fail to load, and tries again', async () => {
+      // This month loads; the six months for the chart fail once.
+      vi.mocked(api.getReport).mockImplementation(async (p) => {
+        if (typeof p !== 'string' && vi.mocked(api.getReport).mock.calls.length <= 2) throw new Error('offline')
+        return report
+      })
+      const user = userEvent.setup()
+      renderReports()
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the last 6 months.')
+      expect(screen.getByText('฿197,400')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(await screen.findByRole('table', { name: /income and expense by month/i })).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(api.getReport).toHaveBeenLastCalledWith({ from: '2026-02-01', to: '2026-07-20' })
+    })
+
+    it('draws the spending trend over the six months in month view', async () => {
+      const oneMonth: Report = { ...report, range: '1M', months: [report.months[2]] }
+      vi.mocked(api.getReport).mockImplementation(async (p) => (typeof p === 'string' ? oneMonth : report))
+      renderReports('?view=categories')
+      expect(await screen.findByText('Spending trend')).toBeInTheDocument()
+      expect(api.getReport).toHaveBeenCalledWith({ from: '2026-02-01', to: '2026-07-20' })
+    })
+
     it('opens a link from before months and years on its dates', async () => {
       vi.mocked(api.getReport).mockResolvedValue(report)
       renderReports('?range=custom&from=2026-05-01&to=2026-06-15')

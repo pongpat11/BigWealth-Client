@@ -789,6 +789,7 @@ export const th: Record<string, string> = {
   'Spent about {day} a day, {month} a month.': 'ใช้จ่ายเฉลี่ย {day} ต่อวัน, {month} ต่อเดือน',
   'Spent about {day} a day.': 'ใช้จ่ายเฉลี่ย {day} ต่อวัน',
   'Last 6 months': '6 เดือนล่าสุด',
+  'Could not load the last 6 months.': 'โหลดข้อมูล 6 เดือนล่าสุดไม่สำเร็จ',
   'Tap a bar to see that month.': 'แตะแท่งเพื่อดูเดือนนั้น',
   'Top spending': 'ใช้จ่ายมากสุด',
   'All categories': 'ดูทุกหมวด',

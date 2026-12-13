@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { ChartFrame, ChartTooltip } from '@/components/ui/ChartFrame'
 import { Icon } from '@/components/ui/Icon'
@@ -349,6 +350,8 @@ function useReport(key: string | null) {
   // "Loading…" rather than the previous period's figures.
   const [loaded, setLoaded] = useState<{ key: string; report: Report } | null>(null)
   const [failed, setFailed] = useState<{ key: string; message: string } | null>(null)
+  // Bumped by retry() to load the same key again.
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (key === null) return
     let active = true
@@ -376,12 +379,16 @@ function useReport(key: string | null) {
       active = false
       window.clearTimeout(timer)
     }
-  }, [key])
+  }, [key, attempt])
   return {
     report: loaded && loaded.key === key ? loaded.report : null,
     error: failed && failed.key === key ? failed.message : null,
     // A failure belongs to the period it came from; don't show it on the next.
     clearError: () => setFailed(null),
+    retry: () => {
+      setFailed(null)
+      setAttempt((n) => n + 1)
+    },
   }
 }
 
@@ -431,7 +438,7 @@ function ReportOverview({ view }: { view: View }) {
     granularity === 'custom' ? (customValid ? `c:${from}_${to}` : null) : periodKey(granularity, at, today)
   // Month by month, the charts show the six months to the one picked.
   const trendKey =
-    granularity === 'month' && view !== 'categories'
+    granularity === 'month'
       ? `r:${shiftMonth(at, -5)}-01_${isCurrent ? today : lastDayOf(at)}`
       : null
   const main = useReport(key)
@@ -543,10 +550,27 @@ function ReportOverview({ view }: { view: View }) {
   const days = report ? daysInPeriod(report.dataFrom ?? report.from, report.to) : 1
   const perDay = report ? report.totalExpense / days : 0
   // Worth a chart only across months, and once rows carry per-month amounts.
+  // The per-category trend: month by month over the six months to the one
+  // picked, else over the report's own months.
+  const trendSource = granularity === 'month' ? trend.report : report
+  const trendLabels = granularity === 'month' ? trendData.map((m) => m.label) : chartData.map((m) => m.label)
   const hasTrend =
-    months.length > 1 &&
-    report !== null &&
-    report.spendingByCategory.some((c) => c.monthly.some((v) => v > 0))
+    trendSource !== null &&
+    trendSource.months.length > 1 &&
+    trendSource.spendingByCategory.some((c) => c.monthly.some((v) => v > 0))
+  // The six months failed to load: say so where their charts would be.
+  const trendError = granularity === 'month' && trend.error && (
+    <Card>
+      <CardBody className="flex items-center justify-between gap-3">
+        <p role="alert" className="text-sm text-[var(--color-loss)]">
+          {t('Could not load the last 6 months.')}
+        </p>
+        <Button size="sm" variant="secondary" onClick={trend.retry}>
+          {t('Try again')}
+        </Button>
+      </CardBody>
+    </Card>
+  )
   const trendHasActivity = trendData.some((m) => m.income > 0 || m.expense > 0)
 
   const periodTitle =
@@ -787,6 +811,8 @@ function ReportOverview({ view }: { view: View }) {
 
           {!hasActivity && emptyCard}
 
+          {trendError}
+
           {/* Income vs expense per month */}
           {trendHasActivity && (
             <Card>
@@ -929,12 +955,8 @@ function ReportOverview({ view }: { view: View }) {
             </Card>
           )}
 
-          {hasTrend && (
-            <SpendingTrendCard
-              categories={report.spendingByCategory}
-              labels={chartData.map((m) => m.label)}
-            />
-          )}
+          {hasTrend && <SpendingTrendCard categories={trendSource.spendingByCategory} labels={trendLabels} />}
+          {trendError}
 
           {report.budgets.length > 0 && (
             <BudgetsCard
@@ -1044,6 +1066,8 @@ function ReportOverview({ view }: { view: View }) {
 
       {report !== null && view === 'wealth' && (
         <>
+          {trendError}
+
           {/* Net worth trend */}
           <Card>
             <CardHeader
