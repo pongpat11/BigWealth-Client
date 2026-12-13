@@ -127,19 +127,21 @@ describe('Portfolio page', () => {
 
     expect(await screen.findByText('฿395,250')).toBeInTheDocument()
     expect(screen.getByText('▲ +฿10,590 (+2.8%)')).toBeInTheDocument()
-    expect(screen.getByText(/USD converted at ฿34\.00/)).toBeInTheDocument()
 
     const thai = screen.getByRole('region', { name: 'Thai Stocks' })
+    // No name: the row says how much and at what price instead.
     expect(within(thai).getByText('5,000 · ฿38.25')).toBeInTheDocument()
-    // The gain as money and as a percentage.
-    expect(within(thai).getByText('▲ +฿18,750 · +10.9%')).toBeInTheDocument()
+    // The gain as a percentage (the money is on the holding's page).
+    expect(within(thai).getByText('▲ +10.9%')).toBeInTheDocument()
 
     // A USD holding shows its price in dollars and its value in baht. A group
     // of one has no heading total (it would repeat the row).
     const us = screen.getByRole('region', { name: 'US Stocks' })
     expect(within(us).getByText('12 · $500.00')).toBeInTheDocument()
     expect(within(us).getAllByText('฿204,000')).toHaveLength(1)
-    expect(within(us).getByText('▼ -฿8,160 · -3.9%')).toBeInTheDocument()
+    expect(within(us).getByText('▼ -3.9%')).toBeInTheDocument()
+    // The rate used is a footnote under the list.
+    expect(screen.getByText(/USD converted at ฿34\.00/)).toBeInTheDocument()
   })
 
   it('totals each group and rounds the allocation to 100%', async () => {
@@ -160,6 +162,60 @@ describe('Portfolio page', () => {
     expect(within(thai).getByText('฿291,250')).toBeInTheDocument()
     expect(screen.getByText('34%')).toBeInTheDocument()
     expect(screen.getAllByText('33%')).toHaveLength(2)
+  })
+
+  it('leads with the total return when dividends or sales count, and shows how it adds up', async () => {
+    vi.mocked(api.getPortfolio).mockResolvedValue({
+      ...portfolio,
+      totalDividendsTHB: 2738,
+      totalRealizedTHB: 0,
+      totalReturnTHB: 13328,
+    })
+    renderPage()
+    const hero = await screen.findByRole('region', { name: 'Total value' })
+    expect(within(hero).getByText('▲ +฿13,328')).toBeInTheDocument()
+    expect(within(hero).getByText('Total return', { selector: 'span' })).toBeInTheDocument()
+    expect(within(hero).getByText('How it adds up')).toBeInTheDocument()
+    expect(within(hero).getByText('+฿10,590')).toBeInTheDocument()
+    expect(within(hero).getByText('+฿2,738')).toBeInTheDocument()
+    // Nothing sold: no line for sales.
+    expect(within(hero).queryByText('From sales')).not.toBeInTheDocument()
+  })
+
+  it('dates an old price on its row, and leaves a fresh one alone', async () => {
+    const fresh = new Date().toISOString()
+    vi.mocked(api.getPortfolio).mockResolvedValue({
+      ...portfolio,
+      holdings: [ptt, { ...voo, priceUpdatedAt: fresh }],
+    })
+    renderPage()
+    const thai = await screen.findByRole('region', { name: 'Thai Stocks' })
+    expect(within(thai).getByText(/^as of /)).toHaveClass('text-amber-600')
+    const us = screen.getByRole('region', { name: 'US Stocks' })
+    expect(within(us).queryByText(/as of/)).not.toBeInTheDocument()
+  })
+
+  it('draws no allocation while nothing is worth anything', async () => {
+    vi.mocked(api.getPortfolio).mockResolvedValue({
+      ...portfolio,
+      totalValueTHB: 0,
+      holdings: [{ ...ptt, price: 0, marketValue: 0, marketValueTHB: 0 }],
+      allocation: [{ assetClass: 'set', valueTHB: 0, pct: 0 }],
+    })
+    renderPage()
+    await screen.findByRole('region', { name: 'Thai Stocks' })
+    expect(screen.queryByText('Allocation')).not.toBeInTheDocument()
+  })
+
+  it('cuts the allocation by currency without regrouping the list', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByRole('region', { name: 'Thai Stocks' })
+    await user.click(screen.getByRole('button', { name: 'By currency' }))
+    expect(screen.getByText('Allocation by currency')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'THB 48%, USD 52%' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Thai Stocks' })).toBeInTheDocument()
+    expect(localStorage.getItem('bw.portfolioGroup')).toBeNull()
   })
 
   it('keeps the open tab in the URL and moves between tabs with the arrow keys', async () => {
@@ -630,10 +686,10 @@ describe('Portfolio page', () => {
     renderPage()
     await screen.findByText('฿395,250')
 
-    await user.click(screen.getByRole('button', { name: 'Gain' }))
+    await user.selectOptions(screen.getByLabelText('Sort holdings'), 'gain')
     await user.click(screen.getByRole('tab', { name: /dividends/i }))
     await user.click(screen.getByRole('tab', { name: /holdings/i }))
-    expect(await screen.findByRole('button', { name: 'Gain' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await screen.findByLabelText('Sort holdings')).toHaveValue('gain')
   })
 
   it('lists dividends with gross, tax and net, and totals in baht', async () => {
@@ -740,7 +796,8 @@ describe('Portfolio page', () => {
       ])
       const ks = screen.getByRole('region', { name: 'Settrade' })
       expect(within(ks).getByText('KS · 1 item · 48% of portfolio')).toBeInTheDocument()
-      expect(within(ks).getByText('▲ +10.9%')).toBeInTheDocument()
+      // The card's gain, then the row's.
+      expect(within(ks).getAllByText('▲ +10.9%')).toHaveLength(2)
       expect(within(ks).getByRole('link', { name: /View account/ })).toHaveAttribute('href', '/accounts/settrade')
       // The legend follows the grouping.
       expect(screen.getByText('Allocation by account')).toBeInTheDocument()
@@ -783,7 +840,8 @@ describe('Portfolio page', () => {
 
       renderPage('/portfolio?account=settrade&group=account')
       expect(await screen.findByRole('region', { name: 'Thai Stocks' })).toBeInTheDocument()
-      expect(screen.queryByRole('group', { name: 'Group holdings by' })).not.toBeInTheDocument()
+      // One account: nothing to cut by account (currency still can be).
+      expect(screen.queryByRole('button', { name: 'By account' })).not.toBeInTheDocument()
     })
 
     it('narrows the page to the account in ?account=', async () => {
@@ -916,6 +974,25 @@ describe('Portfolio page', () => {
       await waitFor(() => expect(api.syncDividends).toHaveBeenCalledTimes(1))
       const tab = await screen.findByRole('tab', { name: /dividends/i })
       await waitFor(() => expect(within(tab).getByText('1')).toBeInTheDocument())
+    })
+
+    it('points to the dividends waiting and marks the holding in that account', async () => {
+      // VOO in two accounts; the dividend is for the IBKR one.
+      vi.mocked(api.getPortfolio).mockResolvedValue({
+        ...portfolio,
+        holdings: [ptt, { ...voo, accountId: 'ibkr' }, { ...voo, id: 'voo2', accountId: 'settrade' }],
+      })
+      const user = userEvent.setup()
+      renderPage()
+      const us = await screen.findByRole('region', { name: 'US Stocks' })
+      expect(await within(us).findAllByRole('img', { name: 'Dividend to confirm' })).toHaveLength(1)
+      const dotted = within(us).getByRole('img', { name: 'Dividend to confirm' }).closest('a')!
+      expect(dotted).toHaveAttribute('href', '/portfolio/voo')
+      const thai = screen.getByRole('region', { name: 'Thai Stocks' })
+      expect(within(thai).queryByRole('img', { name: 'Dividend to confirm' })).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /1 dividend to confirm/ }))
+      expect(screen.getByRole('tab', { name: /dividends/i })).toHaveAttribute('aria-selected', 'true')
     })
 
     it('confirms with the figures as paid, crediting the account', async () => {
