@@ -262,7 +262,15 @@ export function QuickAddSheet({
   const guessing =
     !categoryPicked && guess !== null && rankedCategories.some((c) => c.id === guess.categoryId)
   const effectiveCategoryId = guessing ? guess.categoryId : categoryId
-  const effectiveSubCategoryId = guessing ? (guess.subCategoryId ?? '') : subCategoryId
+  // The guessed sub-category comes from old entries: use it only while it
+  // still exists under the guessed category.
+  const guessedSubCategoryId =
+    guessing &&
+    guess.subCategoryId &&
+    categories.some((c) => c.id === guess.subCategoryId && c.parentId === guess.categoryId)
+      ? guess.subCategoryId
+      : ''
+  const effectiveSubCategoryId = guessing ? guessedSubCategoryId : subCategoryId
 
   const shownCategories =
     allCategories || rankedCategories.length <= TOP_CATEGORIES + 1
@@ -501,6 +509,15 @@ export function QuickAddSheet({
             tabIndex={-1}
             className="space-y-3 outline-none"
             onSubmit={handleSubmit}
+            onKeyDown={(e) => {
+              // Enter in a field would press the form's first submit button,
+              // "Save + add another"; it means a plain Save, as everywhere else.
+              if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
+                e.preventDefault()
+                keepOpenRef.current = false
+                formRef.current?.requestSubmit()
+              }
+            }}
           >
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold text-[var(--color-ink)]">{t('Quick add')}</p>

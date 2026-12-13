@@ -208,6 +208,40 @@ describe('QuickAdd', () => {
     )
   })
 
+  it('saves and closes on Enter in the note, as a plain Save', async () => {
+    const user = userEvent.setup()
+    render(<QuickAdd onChange={() => {}} />)
+    await user.click(screen.getByRole('button', { name: 'Quick add' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Quick add' })
+    await user.click(await screen.findByRole('button', { name: 'Coffee' }))
+    await user.click(screen.getByRole('button', { name: '4' }))
+    await user.type(screen.getByRole('textbox', { name: 'Note (optional)' }), 'Tea{Enter}')
+    await waitFor(() =>
+      expect(api.createTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 4, note: 'Tea' })),
+    )
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  })
+
+  it('leaves out a guessed sub-category that no longer exists', async () => {
+    vi.mocked(api.listTransactionPage).mockResolvedValue({
+      items: [{ ...latte, subCategoryId: 'gone' }, { ...latte, id: 'y', subCategoryId: 'gone' }],
+      nextCursor: null,
+    })
+    const user = userEvent.setup()
+    render(<QuickAdd onChange={() => {}} />)
+    await user.click(screen.getByRole('button', { name: 'Quick add' }))
+    await screen.findByRole('button', { name: 'Coffee' })
+    await user.click(screen.getByRole('button', { name: '3' }))
+    await user.type(screen.getByRole('textbox', { name: 'Note (optional)' }), 'lat')
+    expect(screen.getByRole('button', { name: 'Coffee' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(api.createTransaction).toHaveBeenCalledWith(
+        expect.objectContaining({ categoryId: 'coffee', subCategoryId: undefined }),
+      ),
+    )
+  })
+
   it('saves and stays open for the next entry, with its own Undo', async () => {
     const onChange = vi.fn()
     const user = userEvent.setup()
