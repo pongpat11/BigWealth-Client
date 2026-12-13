@@ -27,14 +27,13 @@ test('adding an expense shows it in the transactions list', async ({ page }) => 
   await signIn(page, '/transactions')
   await expect(page).toHaveURL(/\/transactions/)
 
-  // Add opens the quick-add sheet: keypad, category chips, note behind an icon.
+  // Add opens the quick-add sheet: keypad, category chips, note.
   await page.getByRole('button', { name: /^add$/i }).click()
   const sheet = page.getByRole('dialog', { name: 'Quick add' })
   const keypad = sheet.getByRole('group', { name: 'Keypad' })
   for (const key of ['2', '4', '5']) await keypad.getByRole('button', { name: key, exact: true }).click()
   await expect(sheet.getByRole('status', { name: 'Amount' })).toHaveText('−฿245')
   await sheet.getByRole('button', { name: 'Transport', exact: true }).click()
-  await sheet.getByRole('button', { name: 'Note (optional)' }).click()
   await sheet.getByRole('textbox', { name: 'Note (optional)' }).fill('E2E taxi ride')
   await sheet.getByRole('button', { name: 'Save', exact: true }).click()
 
@@ -54,7 +53,6 @@ test('the floating + saves a frequent entry in one tap, with Undo', async ({ pag
     const keypad = sheet.getByRole('group', { name: 'Keypad' })
     for (const key of ['6', '5']) await keypad.getByRole('button', { name: key, exact: true }).click()
     await sheet.getByRole('button', { name: 'Food & Dining', exact: true }).click()
-    await sheet.getByRole('button', { name: 'Note (optional)' }).click()
     await sheet.getByRole('textbox', { name: 'Note (optional)' }).fill('E2E coffee')
     await sheet.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(sheet).toBeHidden()
