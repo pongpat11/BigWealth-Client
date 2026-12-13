@@ -182,6 +182,31 @@ describe('Portfolio page', () => {
     expect(within(hero).queryByText('From sales')).not.toBeInTheDocument()
   })
 
+  it('dates an old price on its row, and leaves a fresh one alone', async () => {
+    const fresh = new Date().toISOString()
+    vi.mocked(api.getPortfolio).mockResolvedValue({
+      ...portfolio,
+      holdings: [ptt, { ...voo, priceUpdatedAt: fresh }],
+    })
+    renderPage()
+    const thai = await screen.findByRole('region', { name: 'Thai Stocks' })
+    expect(within(thai).getByText(/^as of /)).toHaveClass('text-amber-600')
+    const us = screen.getByRole('region', { name: 'US Stocks' })
+    expect(within(us).queryByText(/as of/)).not.toBeInTheDocument()
+  })
+
+  it('draws no allocation while nothing is worth anything', async () => {
+    vi.mocked(api.getPortfolio).mockResolvedValue({
+      ...portfolio,
+      totalValueTHB: 0,
+      holdings: [{ ...ptt, price: 0, marketValue: 0, marketValueTHB: 0 }],
+      allocation: [{ assetClass: 'set', valueTHB: 0, pct: 0 }],
+    })
+    renderPage()
+    await screen.findByRole('region', { name: 'Thai Stocks' })
+    expect(screen.queryByText('Allocation')).not.toBeInTheDocument()
+  })
+
   it('cuts the allocation by currency without regrouping the list', async () => {
     const user = userEvent.setup()
     renderPage()
@@ -951,11 +976,18 @@ describe('Portfolio page', () => {
       await waitFor(() => expect(within(tab).getByText('1')).toBeInTheDocument())
     })
 
-    it('points to the dividends waiting and marks the holding', async () => {
+    it('points to the dividends waiting and marks the holding in that account', async () => {
+      // VOO in two accounts; the dividend is for the IBKR one.
+      vi.mocked(api.getPortfolio).mockResolvedValue({
+        ...portfolio,
+        holdings: [ptt, { ...voo, accountId: 'ibkr' }, { ...voo, id: 'voo2', accountId: 'settrade' }],
+      })
       const user = userEvent.setup()
       renderPage()
       const us = await screen.findByRole('region', { name: 'US Stocks' })
-      expect(await within(us).findByRole('img', { name: 'Dividend to confirm' })).toBeInTheDocument()
+      expect(await within(us).findAllByRole('img', { name: 'Dividend to confirm' })).toHaveLength(1)
+      const dotted = within(us).getByRole('img', { name: 'Dividend to confirm' }).closest('a')!
+      expect(dotted).toHaveAttribute('href', '/portfolio/voo')
       const thai = screen.getByRole('region', { name: 'Thai Stocks' })
       expect(within(thai).queryByRole('img', { name: 'Dividend to confirm' })).not.toBeInTheDocument()
 

@@ -16,6 +16,7 @@ import {
   accountLabel,
   gainTone,
   native,
+  priceAge,
   selectClass,
 } from '@/components/portfolio/format'
 import { reinsert, useUndoableDelete } from '@/lib/useUndoableDelete'
@@ -54,6 +55,25 @@ import {
   type Holding,
   type Portfolio as PortfolioData,
 } from '@/lib/portfolio'
+
+/** A price older than this is shown with its date on the row. */
+const STALE_PRICE_MS = 3 * 24 * 60 * 60 * 1000
+
+function isStalePrice(holding: Holding): boolean {
+  return Date.now() - new Date(holding.priceUpdatedAt).getTime() > STALE_PRICE_MS
+}
+
+/**
+ * Keys of the detected dividends waiting to be confirmed: account and symbol,
+ * so a stock held in two accounts gets the dot only where the dividend is.
+ */
+function dividendKey(accountId: string | null | undefined, symbol: string): string {
+  return `${accountId ?? ''}:${symbol}`
+}
+
+function hasPendingDividend(pending: ReadonlySet<string>, holding: Holding): boolean {
+  return pending.has(dividendKey(holding.accountId, holding.symbol))
+}
 
 function HoldingRow({
   holding,
@@ -109,6 +129,13 @@ function HoldingRow({
                 <span className="font-medium text-amber-600">{t('No account')}</span>
               </>
             )
+          )}
+          {/* An old price would pass for today's: say when it's from. */}
+          {isStalePrice(holding) && (
+            <>
+              <span aria-hidden> · </span>
+              <span className="font-medium text-amber-600">{priceAge(holding.priceUpdatedAt)}</span>
+            </>
           )}
         </p>
       </div>
@@ -290,7 +317,7 @@ function AccountSection({
       {open && (
         <div id={bodyId} className="divide-y divide-[var(--color-line)] border-t border-[var(--color-line)] px-4">
           {sortHoldings(group.holdings, sortBy).map((h) => (
-            <HoldingRow key={h.id} holding={h} search={search} pending={pendingSymbols.has(h.symbol)} />
+            <HoldingRow key={h.id} holding={h} search={search} pending={hasPendingDividend(pendingSymbols, h)} />
           ))}
           {group.accountId !== null && (
             <Link
@@ -427,7 +454,8 @@ function HoldingsTab({
 
   return (
     <>
-      {slices.length > 0 && (
+      {/* Nothing worth anything yet (say, prices still to fill in): no shares to draw. */}
+      {slices.length > 0 && sliceTotal > 0 && (
         <Card>
           <CardBody className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -572,7 +600,7 @@ function HoldingsTab({
                     holding={h}
                     account={accountNames && (h.accountId ? (accountNames.get(h.accountId) ?? '') : null)}
                     search={search}
-                    pending={pendingSymbols.has(h.symbol)}
+                    pending={hasPendingDividend(pendingSymbols, h)}
                   />
                 ))}
               </CardBody>
@@ -618,7 +646,7 @@ function HoldingsTab({
                     holding={h}
                     account={accountNames && (h.accountId ? (accountNames.get(h.accountId) ?? '') : null)}
                     search={search}
-                    pending={pendingSymbols.has(h.symbol)}
+                    pending={hasPendingDividend(pendingSymbols, h)}
                   />
                 ))}
               </CardBody>
@@ -950,7 +978,10 @@ export function Portfolio() {
   // Pending dividends skipped but still inside their undo window.
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
   const shownPending = useMemo(() => pending.filter((d) => !skipped.has(d.id)), [pending, skipped])
-  const pendingSymbols = useMemo(() => new Set(shownPending.map((d) => d.symbol)), [shownPending])
+  const pendingSymbols = useMemo(
+    () => new Set(shownPending.map((d) => dividendKey(d.accountId, d.symbol))),
+    [shownPending],
+  )
 
   function skipPending(id: string, skip: boolean) {
     setSkipped((prev) => {
