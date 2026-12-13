@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { ChevronDown, PieChart as PieIcon, Plus, RefreshCw, Search, X } from 'lucide-react'
-import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts'
+import { ArrowDownUp, ChevronDown, PieChart as PieIcon, Plus, RefreshCw, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { Card, CardBody, CardHeader } from '@/components/ui/Card'
+import { Card, CardBody } from '@/components/ui/Card'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { Sheet } from '@/components/ui/Sheet'
@@ -15,10 +14,8 @@ import { AssetLogo } from '@/components/portfolio/AssetLogo'
 import { FxNote, Message } from '@/components/portfolio/shared'
 import {
   accountLabel,
-  gainText,
   gainTone,
   native,
-  priceAge,
   selectClass,
 } from '@/components/portfolio/format'
 import { reinsert, useUndoableDelete } from '@/lib/useUndoableDelete'
@@ -26,6 +23,7 @@ import { useDeletedHolding } from '@/lib/holdingHandoff'
 import { ApiError } from '@/lib/api'
 import { clearApiCache } from '@/lib/apiCache'
 import { listAccounts, type Account } from '@/lib/accounts'
+import type { Currency } from '@/lib/transactions'
 import { accountColor } from '@/lib/accountMeta'
 import { formatDate, formatPercent, formatSignedTHB, formatTHB } from '@/lib/format'
 import { getLanguage, t } from '@/lib/i18n'
@@ -61,6 +59,7 @@ function HoldingRow({
   holding,
   account,
   search,
+  pending = false,
 }: {
   holding: Holding
   /**
@@ -70,7 +69,10 @@ function HoldingRow({
   account?: string | null
   /** The page's query string, kept so "back" returns to the same filter. */
   search: string
+  /** A detected dividend for this symbol waits to be confirmed. */
+  pending?: boolean
 }) {
+  const arrow = holding.gainPct === null ? '' : holding.gainPct > 0 ? '▲ ' : holding.gainPct < 0 ? '▼ ' : ''
   return (
     <Link
       to={`/portfolio/${holding.id}`}
@@ -79,27 +81,36 @@ function HoldingRow({
     >
       <AssetLogo assetClass={holding.assetClass} symbol={holding.symbol} />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-[var(--color-ink)]">
-          {holding.symbol}
-          {holding.name && (
-            <span className="font-normal text-[var(--color-muted)]"> · {holding.name}</span>
+        <p className="flex items-center gap-1.5 text-sm font-semibold text-[var(--color-ink)]">
+          <span className="truncate">{holding.symbol}</span>
+          {pending && (
+            <span
+              role="img"
+              aria-label={t('Dividend to confirm')}
+              className="size-2 shrink-0 rounded-full bg-brand-500"
+            />
           )}
         </p>
-        <p className="tnum text-xs text-[var(--color-muted)]">
-          {holdingQuantityText(holding)} · {native(holding.price, holding.currency)}
-          {holding.autoPrice && ` · ${priceAge(holding.priceUpdatedAt)}`}
-        </p>
-        {account ? (
-          <span className="mt-1 inline-block max-w-full truncate rounded-full bg-[var(--color-canvas)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-muted)]">
-            {account}
+        <p className="truncate text-xs text-[var(--color-muted)]">
+          {/* A name says what it is; without one, how much and at what price. */}
+          <span className={holding.name ? '' : 'tnum'}>
+            {holding.name ??
+              `${holdingQuantityText(holding)} · ${native(holding.price, holding.currency)}`}
           </span>
-        ) : (
-          account === null && (
-            <span className="mt-1 inline-block rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600">
-              {t('No account')}
-            </span>
-          )
-        )}
+          {account ? (
+            <>
+              <span aria-hidden> · </span>
+              <span>{account}</span>
+            </>
+          ) : (
+            account === null && (
+              <>
+                <span aria-hidden> · </span>
+                <span className="font-medium text-amber-600">{t('No account')}</span>
+              </>
+            )
+          )}
+        </p>
       </div>
       <div className="shrink-0 text-right">
         <p className="tnum text-sm font-semibold text-[var(--color-ink)]">
@@ -108,7 +119,7 @@ function HoldingRow({
             : native(holding.marketValue, holding.currency)}
         </p>
         <p className={`tnum text-xs font-medium ${gainTone(holding.gainPct)}`}>
-          {gainText(holding)}
+          {holding.gainPct === null ? '—' : `${arrow}${formatPercent(holding.gainPct)}`}
         </p>
       </div>
     </Link>
@@ -152,6 +163,13 @@ function holdingGroups(holdings: Holding[]) {
   return groups
 }
 
+/** Ways the allocation bar can be cut: the list's grouping, or by currency. */
+type AllocationLens = HoldingGroupBy | 'currency'
+
+/** Currencies in the order the allocation lists them. */
+const CURRENCY_ORDER: Currency[] = ['THB', 'USD']
+const CURRENCY_COLOR: Record<Currency, string> = { THB: '#0ea5e9', USD: '#6366f1' }
+
 /** Colour of the "no account" group: a neutral grey, so it never matches an account's colour. */
 const NO_ACCOUNT_COLOR = '#94a3b8'
 
@@ -184,6 +202,7 @@ function AccountSection({
   open,
   onToggle,
   search,
+  pendingSymbols,
 }: {
   group: AccountGroup
   accounts: Account[] | null
@@ -194,6 +213,7 @@ function AccountSection({
   open: boolean
   onToggle: () => void
   search: string
+  pendingSymbols: ReadonlySet<string>
 }) {
   const { name, institution, color } = groupAccount(group, accounts, accountsFailed)
   const bodyId = `portfolio-account-${group.accountId ?? 'none'}`
@@ -270,7 +290,7 @@ function AccountSection({
       {open && (
         <div id={bodyId} className="divide-y divide-[var(--color-line)] border-t border-[var(--color-line)] px-4">
           {sortHoldings(group.holdings, sortBy).map((h) => (
-            <HoldingRow key={h.id} holding={h} search={search} />
+            <HoldingRow key={h.id} holding={h} search={search} pending={pendingSymbols.has(h.symbol)} />
           ))}
           {group.accountId !== null && (
             <Link
@@ -296,6 +316,7 @@ function HoldingsTab({
   groupBy,
   onGroupByChange,
   search,
+  pendingSymbols,
 }: {
   portfolio: PortfolioData
   /** Account id -> name for row chips; undefined hides them. */
@@ -310,6 +331,8 @@ function HoldingsTab({
   /** Undefined hides the grouping switch (the page is narrowed to one account). */
   onGroupByChange?: (g: HoldingGroupBy) => void
   search: string
+  /** Symbols with a detected dividend waiting to be confirmed (a dot on the row). */
+  pendingSymbols: ReadonlySet<string>
 }) {
   // Text in the holdings search box; non-empty shows one flat list of matches.
   const [query, setQuery] = useState('')
@@ -335,8 +358,22 @@ function HoldingsTab({
     () => (byAccount ? groupByAccount(portfolio.holdings) : []),
     [byAccount, portfolio.holdings],
   )
-  // The donut and its legend follow the grouping.
-  const slices = byAccount
+  // The allocation can also be seen by currency; that view leaves the list as it is.
+  const [byCurrency, setByCurrency] = useState(false)
+  const currencies = useMemo(
+    () => CURRENCY_ORDER.filter((c) => portfolio.holdings.some((h) => h.currency === c && h.marketValueTHB !== null)),
+    [portfolio.holdings],
+  )
+  const lens: AllocationLens = byCurrency && currencies.length > 1 ? 'currency' : groupBy
+  // The bar and its legend follow the grouping.
+  const slices = lens === 'currency'
+    ? currencies.map((c) => ({
+        key: c,
+        label: c,
+        color: CURRENCY_COLOR[c],
+        valueTHB: totalValueTHB(portfolio.holdings.filter((h) => h.currency === c)),
+      }))
+    : byAccount
     ? accountGroups
         .filter((g) => g.valueTHB > 0)
         .map((g) => {
@@ -351,6 +388,19 @@ function HoldingsTab({
       }))
   // Whole percentages that add up to 100.
   const allocationPct = roundPercents(slices.map((s) => s.valueTHB))
+  const sliceTotal = slices.reduce((sum, s) => sum + s.valueTHB, 0)
+  // The ways the allocation can be cut: by account only across accounts, by
+  // currency only when there is more than one.
+  const lenses: [AllocationLens, string][] = [
+    ['class', t('By asset class')],
+    ...(onGroupByChange ? [['account', t('By account')] as [AllocationLens, string]] : []),
+    ...(currencies.length > 1 ? [['currency', t('By currency')] as [AllocationLens, string]] : []),
+  ]
+  function pickLens(next: AllocationLens) {
+    setByCurrency(next === 'currency')
+    if (next !== 'currency' && next !== groupBy) onGroupByChange?.(next)
+  }
+  const sortable = portfolio.holdings.length > 1
   const groupPct = roundPercents(accountGroups.map((g) => g.valueTHB))
   function toggleFold(key: string) {
     setFolded((prev) => {
@@ -379,47 +429,65 @@ function HoldingsTab({
     <>
       {slices.length > 0 && (
         <Card>
-          <CardHeader title={byAccount ? t('Allocation by account') : t('Allocation')} />
-          <CardBody className="flex items-center gap-4">
-            <div className="h-32 w-32 shrink-0" aria-hidden>
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={slices}
-                    dataKey="valueTHB"
-                    nameKey="key"
-                    innerRadius="62%"
-                    outerRadius="100%"
-                    startAngle={90}
-                    endAngle={-270}
-                    strokeWidth={0}
-                    isAnimationActive={false}
-                  >
-                    {slices.map((slice) => (
-                      <Cell key={slice.key} fill={slice.color} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
+          <CardBody className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[var(--color-ink)]">
+                {lens === 'account'
+                  ? t('Allocation by account')
+                  : lens === 'currency'
+                    ? t('Allocation by currency')
+                    : t('Allocation')}
+              </h2>
+              {lenses.length > 1 && (
+                <div
+                  className="flex items-center gap-0.5 rounded-xl bg-[var(--color-line)] p-[3px]"
+                  role="group"
+                  aria-label={t('Group holdings by')}
+                >
+                  {lenses.map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={lens === value}
+                      onClick={() => pickLens(value)}
+                      className={
+                        'min-h-8 rounded-[9px] px-3 text-xs font-semibold transition-colors ' +
+                        (lens === value
+                          ? 'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-sm'
+                          : 'text-[var(--color-muted)]')
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-            <ul className="min-w-0 flex-1 space-y-1.5">
+            <div
+              role="img"
+              aria-label={slices.map((slice, i) => `${slice.label} ${allocationPct[i]}%`).join(', ')}
+              className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-[var(--color-canvas)]"
+            >
+              {slices.map((slice) => (
+                <span
+                  key={slice.key}
+                  className="h-full first:rounded-l-full last:rounded-r-full"
+                  style={{ width: `${(slice.valueTHB / sliceTotal) * 100}%`, background: slice.color }}
+                />
+              ))}
+            </div>
+            <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5">
               {slices.map((slice, i) => (
-                <li key={slice.key} className="flex items-start justify-between gap-2 text-xs">
-                  <span className="flex min-w-0 items-start gap-1.5">
-                    <span
-                      className="mt-1 size-2 shrink-0 rounded-full"
-                      style={{ background: slice.color }}
-                      aria-hidden
-                    />
-                    <span className="min-w-0">
-                      <span className="block truncate text-[var(--color-muted)]">{slice.label}</span>
-                      <span className="tnum block text-[11px] text-[var(--color-muted)] opacity-80">
-                        {formatTHB(slice.valueTHB)}
-                      </span>
+                <li key={slice.key} className="flex min-w-0 items-start gap-1.5 text-xs">
+                  <span className="mt-1 size-2 shrink-0 rounded-full" style={{ background: slice.color }} aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline justify-between gap-1.5">
+                      <span className="truncate text-[var(--color-muted)]">{slice.label}</span>
+                      <span className="tnum shrink-0 font-semibold text-[var(--color-ink)]">{allocationPct[i]}%</span>
                     </span>
-                  </span>
-                  <span className="tnum shrink-0 font-semibold text-[var(--color-ink)]">
-                    {allocationPct[i]}%
+                    <span className="tnum block text-[11px] text-[var(--color-muted)] opacity-80">
+                      {formatTHB(slice.valueTHB)}
+                    </span>
                   </span>
                 </li>
               ))}
@@ -428,95 +496,63 @@ function HoldingsTab({
         </Card>
       )}
 
-      {(onGroupByChange || portfolio.holdings.length > 1) && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {onGroupByChange && (
-            <div
-              className="flex items-center gap-0.5 rounded-xl bg-[var(--color-line)] p-[3px]"
-              role="group"
-              aria-label={t('Group holdings by')}
-            >
-              {(
-                [
-                  ['class', t('By asset class')],
-                  ['account', t('By account')],
-                ] as const
-              ).map(([value, label]) => (
+      {(searchable || sortable) && (
+        <div className="flex items-center gap-2">
+          {searchable && (
+            <div className="relative min-w-0 flex-1">
+              <Search
+                size={16}
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[var(--color-muted)]"
+              />
+              <input
+                type="search"
+                aria-label={t('Search holdings')}
+                placeholder={t('Search holdings')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setQuery('')
+                }}
+                autoComplete="off"
+                spellCheck={false}
+                className="h-11 w-full rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] pr-10 pl-10 text-[15px] text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand-500 [&::-webkit-search-cancel-button]:hidden"
+              />
+              {query && (
                 <button
-                  key={value}
                   type="button"
-                  aria-pressed={groupBy === value}
-                  onClick={() => onGroupByChange(value)}
-                  className={
-                    'min-h-8 rounded-[9px] px-3 text-xs font-semibold transition-colors ' +
-                    (groupBy === value
-                      ? 'bg-[var(--color-surface)] text-[var(--color-ink)] shadow-sm'
-                      : 'text-[var(--color-muted)]')
-                  }
+                  onClick={() => setQuery('')}
+                  aria-label={t('Clear search')}
+                  className="absolute top-1/2 right-1.5 flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-[var(--color-muted)] hover:bg-[var(--color-canvas)]"
                 >
-                  {label}
+                  <X size={16} aria-hidden />
                 </button>
-              ))}
+              )}
             </div>
           )}
-          {portfolio.holdings.length > 1 && (
-            <div className="ml-auto flex items-center gap-1" role="group" aria-label={t('Sort holdings')}>
-              <span className="mr-1 text-xs text-[var(--color-muted)]">{t('Sort')}</span>
-              {(
-                [
-                  ['value', t('Value')],
-                  ['gain', t('Gain')],
-                  ['symbol', t('A–Z')],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={sortBy === value}
-                  onClick={() => onSortChange(value)}
-                  className={
-                    'rounded-full px-2.5 py-1 text-xs font-medium transition-colors ' +
-                    (sortBy === value
-                      ? 'bg-brand-600 text-white'
-                      : 'bg-[var(--color-canvas)] text-[var(--color-muted)]')
-                  }
-                >
-                  {label}
-                </button>
-              ))}
+          {sortable && (
+            <div className={'relative shrink-0 ' + (searchable ? '' : 'ml-auto')}>
+              <ArrowDownUp
+                size={14}
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--color-muted)]"
+              />
+              <select
+                aria-label={t('Sort holdings')}
+                value={sortBy}
+                onChange={(e) => onSortChange(e.target.value as HoldingSort)}
+                className="h-11 appearance-none rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] pr-8 pl-8 text-sm font-medium text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand-500"
+              >
+                <option value="value">{t('Value')}</option>
+                <option value="gain">{t('Gain')}</option>
+                <option value="symbol">{t('A–Z')}</option>
+              </select>
+              <ChevronDown
+                size={14}
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[var(--color-muted)]"
+              />
             </div>
-          )}
-        </div>
-      )}
-      {searchable && (
-        <div className="relative">
-          <Search
-            size={16}
-            aria-hidden
-            className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[var(--color-muted)]"
-          />
-          <input
-            type="search"
-            aria-label={t('Search holdings')}
-            placeholder={t('Search holdings')}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setQuery('')
-            }}
-            autoComplete="off"
-            spellCheck={false}
-            className="h-11 w-full rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] pr-10 pl-10 text-[15px] text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-brand-500 [&::-webkit-search-cancel-button]:hidden"
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label={t('Clear search')}
-              className="absolute top-1/2 right-1.5 flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-[var(--color-muted)] hover:bg-[var(--color-canvas)]"
-            >
-              <X size={16} aria-hidden />
-            </button>
           )}
         </div>
       )}
@@ -536,6 +572,7 @@ function HoldingsTab({
                     holding={h}
                     account={accountNames && (h.accountId ? (accountNames.get(h.accountId) ?? '') : null)}
                     search={search}
+                    pending={pendingSymbols.has(h.symbol)}
                   />
                 ))}
               </CardBody>
@@ -557,6 +594,7 @@ function HoldingsTab({
               open={!folded.has(key)}
               onToggle={() => toggleFold(key)}
               search={search}
+              pendingSymbols={pendingSymbols}
             />
           )
         })}
@@ -580,6 +618,7 @@ function HoldingsTab({
                     holding={h}
                     account={accountNames && (h.accountId ? (accountNames.get(h.accountId) ?? '') : null)}
                     search={search}
+                    pending={pendingSymbols.has(h.symbol)}
                   />
                 ))}
               </CardBody>
@@ -911,6 +950,7 @@ export function Portfolio() {
   // Pending dividends skipped but still inside their undo window.
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
   const shownPending = useMemo(() => pending.filter((d) => !skipped.has(d.id)), [pending, skipped])
+  const pendingSymbols = useMemo(() => new Set(shownPending.map((d) => d.symbol)), [shownPending])
 
   function skipPending(id: string, skip: boolean) {
     setSkipped((prev) => {
@@ -1191,30 +1231,53 @@ export function Portfolio() {
           <p className="tnum mt-1 text-[34px] font-bold leading-tight">
             {formatTHB(portfolio.totalValueTHB)}
           </p>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="tnum rounded-full bg-white/20 px-2 py-0.5 text-xs font-medium">
-              {portfolio.totalGainTHB >= 0 ? '▲' : '▼'} {formatSignedTHB(portfolio.totalGainTHB)}
-              {portfolio.totalGainPct !== null && ` (${formatPercent(portfolio.totalGainPct)})`}
-            </span>
-            <span className="text-xs text-brand-100">{t('vs cost')}</span>
-          </div>
-          {/* Dividends received and gains from sales count towards the return;
-              older servers don't send them. */}
-          {portfolio.totalReturnTHB !== undefined &&
-            ((portfolio.totalDividendsTHB ?? 0) > 0 || (portfolio.totalRealizedTHB ?? 0) !== 0) && (
-              <p className="tnum mt-2 text-xs text-brand-100">
-                {(portfolio.totalRealizedTHB ?? 0) === 0
-                  ? t('+ {dividends} dividends = {total} total return', {
-                      dividends: formatTHB(portfolio.totalDividendsTHB ?? 0),
-                      total: formatSignedTHB(portfolio.totalReturnTHB),
-                    })
-                  : t('{dividends} dividends, {realized} from sales = {total} total return', {
-                      dividends: formatSignedTHB(portfolio.totalDividendsTHB ?? 0),
-                      realized: formatSignedTHB(portfolio.totalRealizedTHB ?? 0),
-                      total: formatSignedTHB(portfolio.totalReturnTHB),
-                    })}
-              </p>
-            )}
+          {/* With dividends or sales on record the headline is the total
+              return; how it adds up sits one tap away. Older servers send
+              neither, and the gain vs cost stands alone. */}
+          {(() => {
+            const dividends = portfolio.totalDividendsTHB ?? 0
+            const realized = portfolio.totalRealizedTHB ?? 0
+            const total = portfolio.totalReturnTHB
+            const withExtras = total !== undefined && (dividends !== 0 || realized !== 0)
+            const headline = withExtras ? total : portfolio.totalGainTHB
+            return (
+              <>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className="tnum rounded-full bg-white/20 px-2 py-0.5 text-xs font-medium">
+                    {headline >= 0 ? '▲' : '▼'} {formatSignedTHB(headline)}
+                    {!withExtras && portfolio.totalGainPct !== null && ` (${formatPercent(portfolio.totalGainPct)})`}
+                  </span>
+                  <span className="text-xs text-brand-100">{withExtras ? t('Total return') : t('vs cost')}</span>
+                </div>
+                {withExtras && (
+                  <details className="group mt-3 text-xs text-brand-100">
+                    <summary className="flex w-fit cursor-pointer list-none items-center gap-1 font-medium hover:text-white [&::-webkit-details-marker]:hidden">
+                      {t('How it adds up')}
+                      <ChevronDown size={14} aria-hidden className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+                    </summary>
+                    <dl className="tnum mt-2 space-y-1 rounded-xl bg-white/10 px-3 py-2">
+                      {(
+                        [
+                          [t('Price vs cost'), portfolio.totalGainTHB],
+                          [t('Dividends'), dividends],
+                          ...(realized !== 0 ? [[t('From sales'), realized] as const] : []),
+                        ] as const
+                      ).map(([label, value]) => (
+                        <div key={label} className="flex justify-between gap-3">
+                          <dt>{label}</dt>
+                          <dd className="font-medium text-white">{formatSignedTHB(value)}</dd>
+                        </div>
+                      ))}
+                      <div className="flex justify-between gap-3 border-t border-white/20 pt-1">
+                        <dt>{t('Total return')}</dt>
+                        <dd className="font-semibold text-white">{formatSignedTHB(total)}</dd>
+                      </div>
+                    </dl>
+                  </details>
+                )}
+              </>
+            )
+          })()}
         </section>
       )}
 
@@ -1288,7 +1351,24 @@ export function Portfolio() {
       >
         {tab === 'holdings' && shown !== null && (
           <>
-            <FxNote fx={shown.fx} unconverted={shown.unconvertedCount} />
+            {/* A missing rate changes the totals, so it warns up top; the
+                rate used is a footnote. */}
+            {shown.fx.usdThb === null && <FxNote fx={shown.fx} unconverted={shown.unconvertedCount} />}
+            {shownPending.length > 0 && (
+              <button
+                type="button"
+                onClick={() => switchTab('dividends')}
+                className="flex w-full items-center gap-3 rounded-2xl bg-brand-500/10 px-4 py-3 text-left text-sm transition-colors hover:bg-brand-500/15"
+              >
+                <span className="size-2 shrink-0 rounded-full bg-brand-500" aria-hidden />
+                <span className="min-w-0 flex-1 font-medium text-[var(--color-ink)]">
+                  {shownPending.length === 1
+                    ? t('1 dividend to confirm')
+                    : t('{n} dividends to confirm', { n: shownPending.length })}
+                </span>
+                <span className="shrink-0 font-semibold text-brand-700">{t('Review')} →</span>
+              </button>
+            )}
             <HoldingsTab
               portfolio={shown}
               accountNames={accountFilter ? undefined : accountNames}
@@ -1299,7 +1379,9 @@ export function Portfolio() {
               groupBy={groupBy}
               onGroupByChange={accountFilter ? undefined : changeGroupBy}
               search={search}
+              pendingSymbols={pendingSymbols}
             />
+            {shown.fx.usdThb !== null && <FxNote fx={shown.fx} unconverted={shown.unconvertedCount} />}
           </>
         )}
         {tab === 'dividends' && (
