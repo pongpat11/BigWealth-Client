@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupByAccount, holdingGain, roundPercents, sortHoldings, type Holding } from './portfolio'
+import { groupByAccount, holdingGain, isHeld, roundPercents, sortHoldings, type Holding } from './portfolio'
 
 const h = (symbol: string, valueTHB: number | null, gainPct: number | null): Holding => ({
   id: symbol,
@@ -119,5 +119,18 @@ describe('groupByAccount', () => {
       { assetClass: 'cash', valueTHB: 80_000 },
       { assetClass: 'set', valueTHB: 30_000 },
     ])
+  })
+})
+
+describe('isHeld', () => {
+  it('is false at 0 units', () => {
+    expect(isHeld({ quantity: 0, price: 38.25 })).toBe(false)
+  })
+  it('treats dust worth under half a cent as sold out', () => {
+    expect(isHeld({ quantity: 0.00000001, price: 68500 })).toBe(false)
+    expect(isHeld({ quantity: 0.0000001, price: 68500 })).toBe(true)
+  })
+  it('keeps an unpriced holding with units', () => {
+    expect(isHeld({ quantity: 100, price: 0 })).toBe(true)
   })
 })

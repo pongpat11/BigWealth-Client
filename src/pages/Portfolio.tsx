@@ -40,6 +40,7 @@ import {
   goldUnitOf,
   groupByAccount,
   holdingQuantityText,
+  isHeld,
   listDividends,
   listPendingDividends,
   NO_ACCOUNT,
@@ -151,11 +152,6 @@ function HoldingRow({
       </div>
     </Link>
   )
-}
-
-/** Still holds some units (a fully sold holding stays, at 0, for its history). */
-function isHeld(holding: Holding): boolean {
-  return holding.quantity > 0
 }
 
 /**
@@ -982,7 +978,6 @@ export function Portfolio() {
   const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({})
   // Lives here so the choice survives switching to Dividends and back.
   const [sortBy, setSortBy] = useState<HoldingSort>('value')
-  const [showSold, setShowSold] = useState(false)
   const [portfolio, setPortfolio] = useState<PortfolioData | null>(null)
   // Whether a reload is under way (the figures stay on screen meanwhile).
   const [refreshing, setRefreshing] = useState(false)
@@ -1001,6 +996,9 @@ export function Portfolio() {
     : isGroupBy(groupParam)
       ? groupParam
       : savedGroupBy
+  // `?sold=1` keeps the sold-out section open, so coming back from one of
+  // its holdings finds it as it was.
+  const showSold = params.get('sold') === '1'
   const search = params.toString() ? `?${params.toString()}` : ''
   // Holdings deleted but still inside their undo window.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
@@ -1218,6 +1216,18 @@ export function Portfolio() {
       (prev) => {
         const p = new URLSearchParams(prev)
         p.set('group', next)
+        return p
+      },
+      { replace: true },
+    )
+  }
+
+  function changeShowSold(show: boolean) {
+    setParams(
+      (prev) => {
+        const p = new URLSearchParams(prev)
+        if (show) p.set('sold', '1')
+        else p.delete('sold')
         return p
       },
       { replace: true },
@@ -1477,7 +1487,7 @@ export function Portfolio() {
               search={search}
               pendingSymbols={pendingSymbols}
               showSold={showSold}
-              onShowSoldChange={setShowSold}
+              onShowSoldChange={changeShowSold}
             />
             {shown.fx.usdThb !== null && <FxNote fx={shown.fx} unconverted={shown.unconvertedCount} />}
           </>
