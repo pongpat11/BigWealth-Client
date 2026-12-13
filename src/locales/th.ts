@@ -662,6 +662,17 @@ export const th: Record<string, string> = {
   'No transactions match these filters.': 'ไม่มีรายการที่ตรงกับตัวกรอง',
   'No transactions yet. Add your first one.': 'ยังไม่มีรายการ เพิ่มรายการแรกของคุณ',
   'Clear filters': 'ล้างตัวกรอง',
+  'Clear all': 'ล้างทั้งหมด',
+  'Show results': 'ดูผลลัพธ์',
+  'Remove filter: {name}': 'เอาตัวกรองออก: {name}',
+  '{currency} only': 'เฉพาะ {currency}',
+  'From {date}': 'ตั้งแต่ {date}',
+  'Until {date}': 'ถึง {date}',
+  '{count} transactions': '{count} รายการ',
+  In: 'รับ',
+  Out: 'จ่าย',
+  Label: 'ป้ายกำกับ',
+  'Labels: {names}': 'ป้ายกำกับ: {names}',
 
   // Portfolio ↔ accounts
   Account: 'บัญชี',
