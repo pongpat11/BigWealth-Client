@@ -77,9 +77,9 @@ const report: Report = {
   ],
 }
 
-function renderReports() {
+function renderReports(search = '') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[`/reports${search}`]}>
       <Reports />
     </MemoryRouter>,
   )
@@ -117,33 +117,77 @@ describe('reportToCsv', () => {
 describe('Reports page', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('shows totals, the net-worth change and each category share', async () => {
+  it('opens on this month: what was left over, income, spending and the top categories', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
     renderReports()
 
     expect(await screen.findByText('฿197,400')).toBeInTheDocument() // income
     expect(screen.getByText('฿100,000')).toBeInTheDocument() // expense
-    expect(screen.getByText('+฿97,400')).toBeInTheDocument() // net
-    expect(screen.getByText('฿972,400')).toBeInTheDocument() // latest net worth
-    expect(screen.getByText('+฿72,400')).toBeInTheDocument() // change over the range
+    expect(screen.getByText('+฿97,400')).toBeInTheDocument() // left over
     expect(screen.getAllByText('Home, Rent').length).toBeGreaterThan(0)
     expect(screen.getByText(/· 75%/)).toBeInTheDocument()
     expect(screen.getByText(/· 25%/)).toBeInTheDocument()
+    // Net worth has a view of its own.
+    expect(screen.queryByText('฿972,400')).not.toBeInTheDocument()
 
     // The chart has a table alternative for assistive tech.
     const table = screen.getByRole('table', { name: /income and expense by month/i })
     expect(within(table).getAllByRole('row')).toHaveLength(4)
-    expect(api.getReport).toHaveBeenCalledWith('3M')
+    expect(api.getReport).toHaveBeenCalledWith('1M')
+    expect(screen.getByRole('button', { name: 'Month', pressed: true })).toBeInTheDocument()
   })
 
-  it('reloads when the range changes', async () => {
-    vi.mocked(api.getReport).mockResolvedValue(report)
-    const user = userEvent.setup()
-    renderReports()
-    await screen.findByText('฿197,400')
+  describe('stepping through months and years', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date(2026, 6, 20, 12))
+    })
+    afterEach(() => vi.useRealTimers())
 
-    await user.click(screen.getByRole('button', { name: 'Last 12 months' }))
-    await waitFor(() => expect(api.getReport).toHaveBeenLastCalledWith('1Y'))
+    it('loads the month picked, and the six months to it for the chart', async () => {
+      vi.mocked(api.getReport).mockResolvedValue(report)
+      const user = userEvent.setup()
+      renderReports()
+      expect(await screen.findByRole('heading', { name: 'July 2026' })).toBeInTheDocument()
+      expect(api.getReport).toHaveBeenCalledWith('1M')
+      expect(api.getReport).toHaveBeenCalledWith({ from: '2026-02-01', to: '2026-07-20' })
+      // Nothing after this month.
+      expect(screen.getByRole('button', { name: 'Next month' })).toBeDisabled()
+
+      await user.click(screen.getByRole('button', { name: 'Previous month' }))
+      expect(screen.getByRole('heading', { name: 'June 2026' })).toBeInTheDocument()
+      await waitFor(() => expect(api.getReport).toHaveBeenCalledWith({ from: '2026-06-01', to: '2026-06-30' }))
+      expect(api.getReport).toHaveBeenCalledWith({ from: '2026-01-01', to: '2026-06-30' })
+      expect(screen.getByRole('button', { name: 'Next month' })).toBeEnabled()
+    })
+
+    it('switches to years, keeping the place', async () => {
+      vi.mocked(api.getReport).mockResolvedValue(report)
+      const user = userEvent.setup()
+      renderReports('?at=2025-03')
+      expect(await screen.findByRole('heading', { name: 'March 2025' })).toBeInTheDocument()
+
+      // A month opens its year; a past year is asked for by its dates.
+      await user.click(screen.getByRole('button', { name: 'Year' }))
+      expect(screen.getByRole('heading', { name: '2025' })).toBeInTheDocument()
+      await waitFor(() => expect(api.getReport).toHaveBeenLastCalledWith({ from: '2025-01-01', to: '2025-12-31' }))
+
+      // This year goes by its preset, compared with the same days last year.
+      await user.click(screen.getByRole('button', { name: 'Next year' }))
+      await waitFor(() => expect(api.getReport).toHaveBeenLastCalledWith('YTD'))
+      expect(screen.getByRole('button', { name: 'Next year' })).toBeDisabled()
+
+      // Back to months: this month.
+      await user.click(screen.getByRole('button', { name: 'Month' }))
+      expect(screen.getByRole('heading', { name: 'July 2026' })).toBeInTheDocument()
+    })
+
+    it('opens a link from before months and years on its dates', async () => {
+      vi.mocked(api.getReport).mockResolvedValue(report)
+      renderReports('?range=custom&from=2026-05-01&to=2026-06-15')
+      await waitFor(() => expect(api.getReport).toHaveBeenCalledWith({ from: '2026-05-01', to: '2026-06-15' }))
+      expect(screen.getByRole('button', { name: 'Custom range', pressed: true })).toBeInTheDocument()
+    })
   })
 
   it('reports on the dates picked', async () => {
@@ -179,12 +223,12 @@ describe('Reports page', () => {
     renderReports()
     await screen.findByText('฿197,400')
     await user.click(screen.getByRole('button', { name: 'Custom range' }))
-    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(3))
 
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-08-01' } })
     expect(screen.getByRole('alert')).toHaveTextContent('Pick a start date on or before the end date.')
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument()
-    expect(api.getReport).toHaveBeenCalledTimes(2)
+    expect(api.getReport).toHaveBeenCalledTimes(3)
   })
 
   it('asks for both dates when one is cleared', async () => {
@@ -193,11 +237,11 @@ describe('Reports page', () => {
     renderReports()
     await screen.findByText('฿197,400')
     await user.click(screen.getByRole('button', { name: 'Custom range' }))
-    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(3))
 
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '' } })
     expect(screen.getByRole('alert')).toHaveTextContent('Pick both dates.')
-    expect(api.getReport).toHaveBeenCalledTimes(2)
+    expect(api.getReport).toHaveBeenCalledTimes(3)
   })
 
   it('keeps a custom range to 10 years without asking the server', async () => {
@@ -206,13 +250,13 @@ describe('Reports page', () => {
     renderReports()
     await screen.findByText('฿197,400')
     await user.click(screen.getByRole('button', { name: 'Custom range' }))
-    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(3))
 
     // The picker stops at the earliest start allowed: 120 months back to Aug 2016.
     expect(screen.getByLabelText('From')).toHaveAttribute('min', '2016-08-01')
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2016-07-31' } })
     expect(screen.getByRole('alert')).toHaveTextContent('Pick a range of 10 years or less.')
-    expect(api.getReport).toHaveBeenCalledTimes(2)
+    expect(api.getReport).toHaveBeenCalledTimes(3)
   })
 
   it('loads typed dates once, after typing pauses', async () => {
@@ -221,27 +265,27 @@ describe('Reports page', () => {
     renderReports()
     await screen.findByText('฿197,400')
     await user.click(screen.getByRole('button', { name: 'Custom range' }))
-    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(3))
 
     // A year typed digit by digit passes through these values.
     const from = screen.getByLabelText('From')
     for (const year of ['0002', '0020', '0202', '2026']) {
       fireEvent.change(from, { target: { value: `${year}-06-01` } })
     }
-    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(api.getReport).toHaveBeenCalledTimes(4))
     expect(api.getReport).toHaveBeenLastCalledWith({ from: '2026-06-01', to: '2026-07-20' })
   })
 
-  it('clears an error once the range loads', async () => {
+  it('clears an error once the period loads', async () => {
     vi.mocked(api.getReport).mockRejectedValueOnce(new Error('offline')).mockResolvedValue(report)
     const user = userEvent.setup()
     renderReports()
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the report.')
 
     // Away and back: the retry succeeds and the old error goes.
-    await user.click(screen.getByRole('button', { name: 'Last 12 months' }))
+    await user.click(screen.getByRole('button', { name: 'Previous month' }))
     await screen.findByText('฿197,400')
-    await user.click(screen.getByRole('button', { name: 'Last 3 months' }))
+    await user.click(screen.getByRole('button', { name: 'Next month' }))
     await screen.findByText('฿197,400')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
@@ -272,9 +316,8 @@ describe('Reports page', () => {
     renderReports()
 
     expect(await screen.findByText(/no income or spending recorded/i)).toBeInTheDocument()
-    expect(screen.getByText('฿50,000')).toBeInTheDocument()
-    expect(screen.queryByText(/spending by category/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/savings rate/i)).not.toBeInTheDocument()
+    expect(screen.queryByText('Top spending')).not.toBeInTheDocument()
+    expect(screen.queryByText(/a day/)).not.toBeInTheDocument()
     expect(screen.queryByText(/changes are against/i)).not.toBeInTheDocument()
   })
 
@@ -288,17 +331,19 @@ describe('Reports page', () => {
     expect(income).toHaveClass('text-[var(--color-gain)]')
     expect(screen.getByText('-20%')).toHaveClass('text-[var(--color-gain)]')
     expect(screen.getByText(/changes are against/i)).toBeInTheDocument()
+    // Left over 97,400 vs 55,000 before.
+    expect(screen.getByText('▲ ฿42,400')).toHaveClass('text-[var(--color-gain)]')
 
     // 97,400 / 197,400 ≈ 49%.
     expect(screen.getByText('49%')).toBeInTheDocument()
     // 1 May – 20 Jul is 81 days: 100,000 / 81 ≈ ฿1,235 a day.
-    expect(screen.getByText('฿1,235')).toBeInTheDocument()
+    expect(screen.getByText(/฿1,235 a day/)).toBeInTheDocument()
   })
 
   it('marks category changes, with spending up shown as bad', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    renderReports()
-    await screen.findByText('฿197,400')
+    renderReports('?view=categories')
+    await screen.findByText('Spending by category')
 
     // Home: 75,000 vs 60,000 → +25%, a rise in spending.
     expect(screen.getByText('+25%')).toHaveClass('text-[var(--color-loss)]')
@@ -312,7 +357,7 @@ describe('Reports page', () => {
 
   it('lists the largest expenses, falling back to the category name', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    renderReports()
+    renderReports('?view=categories')
     await screen.findByText('Largest expenses')
 
     expect(screen.getByText('May rent')).toBeInTheDocument()
@@ -347,7 +392,7 @@ describe('Reports page', () => {
     // 1 Jul – 20 Jul is 20 days: 100,000 / 20 = ฿5,000 a day.
     vi.mocked(api.getReport).mockResolvedValue({ ...report, dataFrom: '2026-07-01' })
     renderReports()
-    expect(await screen.findByText('฿5,000')).toBeInTheDocument()
+    expect(await screen.findByText(/฿5,000 a day/)).toBeInTheDocument()
   })
 
   it('caps the change against a tiny previous amount', async () => {
@@ -380,7 +425,7 @@ describe('Reports page', () => {
   it('opens a category to its sub-categories and transactions', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
     const user = userEvent.setup()
-    renderReports()
+    renderReports('?view=categories')
     const card = (await screen.findByText('Spending by category')).closest('section, div')!.parentElement!
 
     const food = within(card).getByRole('button', { name: /^Food/ })
@@ -404,7 +449,7 @@ describe('Reports page', () => {
 
   it('draws the spending trend with a table alternative', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    renderReports()
+    renderReports('?view=categories')
     await screen.findByText('Spending trend')
     const table = screen.getByRole('table', { name: /spending by category by month/i })
     expect(within(table).getAllByRole('row')).toHaveLength(3) // header + 2 categories
@@ -415,14 +460,14 @@ describe('Reports page', () => {
       ...report,
       spendingByCategory: report.spendingByCategory.map((c) => ({ ...c, monthly: [0, 0, 0] })),
     })
-    renderReports()
+    renderReports('?view=categories')
     await screen.findByText('Spending by category')
     expect(screen.queryByText('Spending trend')).not.toBeInTheDocument()
   })
 
   it('shows budgets over the range, flagging overspending', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    renderReports()
+    renderReports('?view=categories')
     await screen.findByText('Budgets')
     expect(screen.getByText(/counts from the month it was created/)).toBeInTheDocument()
     expect(screen.getByText(/139% · ฿7,000 over/)).toHaveClass('text-[var(--color-loss)]')
@@ -433,7 +478,7 @@ describe('Reports page', () => {
 
   it('splits recurring from one-off spending', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    renderReports()
+    renderReports('?view=categories')
     const title = await screen.findByText('Recurring vs one-off')
     const card = title.closest('div')!.parentElement!
     expect(within(card).getByText('฿45,000')).toBeInTheDocument()
@@ -442,7 +487,7 @@ describe('Reports page', () => {
 
   it('links account and label rows to their transactions', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    renderReports()
+    renderReports('?view=categories')
     await screen.findByText('Spending by account')
     const range = 'from=2026-05-01&to=2026-07-20'
     expect(screen.getByRole('link', { name: /KBank/ })).toHaveAttribute(
@@ -461,7 +506,7 @@ describe('Reports page', () => {
 
   it('breaks net worth into cash, investments and debts with their change', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    renderReports()
+    renderReports('?view=wealth')
     const card = (await screen.findByText('Net worth breakdown')).closest('div')!.parentElement!
     // The visible rows (the chart's sr-only table repeats the month-end values).
     const rows = card.querySelector('ul')!
@@ -479,14 +524,14 @@ describe('Reports page', () => {
       months: [report.months[2]],
       opening: { assets: 320000, investments: 640000, debts: 90000, netWorth: 870000 },
     })
-    renderReports()
+    renderReports('?view=wealth')
     // One month, but still a change: 972,400 − 870,000.
     expect(await screen.findByText('+฿102,400')).toBeInTheDocument()
   })
 
   it('shows debt paid down, with progress against the original amount', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    renderReports()
+    renderReports('?view=wealth')
     expect(await screen.findByText('฿10,000 paid')).toBeInTheDocument()
     expect(screen.getByText('30% of ฿100,000 paid off')).toBeInTheDocument()
     // The Visa had no original amount: no progress bar for it.
@@ -495,7 +540,7 @@ describe('Reports page', () => {
 
   it('totals dividends and lists goals', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
-    renderReports()
+    renderReports('?view=wealth')
     const dividends = (await screen.findByText('Dividends')).closest('div')!.parentElement!
     expect(within(dividends).getAllByText('฿2,700')).toHaveLength(2) // total and PTT
     expect(within(dividends).getByText('2 payments')).toBeInTheDocument()
@@ -507,7 +552,7 @@ describe('Reports page', () => {
 
   it('gives the breakdown chart a table and flags what could not be converted', async () => {
     vi.mocked(api.getReport).mockResolvedValue({ ...report, unconvertedCount: 2 })
-    renderReports()
+    renderReports('?view=wealth')
     const table = await screen.findByRole('table', { name: /net worth breakdown by month/i })
     expect(within(table).getAllByRole('row')).toHaveLength(4) // header + 3 months
     expect(screen.getByText(/2 foreign accounts or holdings left out/)).toBeInTheDocument()
@@ -522,7 +567,7 @@ describe('Reports page', () => {
         bySymbol: [...report.dividends.bySymbol, { symbol: 'VOO', count: 1, netTHB: null }],
       },
     })
-    renderReports()
+    renderReports('?view=wealth')
     const voo = (await screen.findByText('VOO')).closest('li')!
     expect(within(voo).getByText('—')).toBeInTheDocument()
     expect(screen.getByText(/From your Portfolio dividend records/)).toHaveTextContent(
@@ -540,11 +585,33 @@ describe('Reports page', () => {
         spendingByCategory: [],
       }),
     )
-    renderReports()
-    await screen.findByText('฿197,400')
+    renderReports('?view=wealth')
+    await screen.findByText('฿972,400')
     expect(screen.queryByText('Net worth breakdown')).not.toBeInTheDocument()
     expect(screen.queryByText('Debt paydown')).not.toBeInTheDocument()
     expect(screen.queryByText('Dividends')).not.toBeInTheDocument()
+  })
+
+  it('links "More reports" to their place in the categories view, keeping the period', async () => {
+    vi.mocked(api.getReport).mockResolvedValue(report)
+    const user = userEvent.setup()
+    renderReports('?at=2026-05')
+    await screen.findByText('More reports')
+    expect(screen.getByRole('link', { name: 'Largest expenses' })).toHaveAttribute(
+      'href',
+      '/reports?at=2026-05&view=categories#largest-expenses',
+    )
+    expect(screen.getByRole('link', { name: /All categories/ })).toHaveAttribute(
+      'href',
+      '/reports?at=2026-05&view=categories',
+    )
+
+    await user.click(screen.getByRole('link', { name: 'Spending by account' }))
+    expect(await screen.findByText('Spending by category')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Categories & budgets', pressed: true })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Wealth' }))
+    expect(await screen.findByText('Net worth')).toBeInTheDocument()
   })
 
   it('shows the API error', async () => {
@@ -681,14 +748,14 @@ describe('Reports page, year vs year', () => {
     expect(await screen.findByRole('button', { name: /^1 Jan/, pressed: true })).toBeInTheDocument()
   })
 
-  it('opens from the overview tab', async () => {
+  it('opens from "More reports"', async () => {
     vi.mocked(api.getReport).mockResolvedValue(report)
     renderReports()
     await screen.findByText('฿197,400')
     vi.mocked(api.getReport).mockImplementation(async (p) =>
       typeof p !== 'string' && p.from.startsWith('2025') ? lastYear : thisYear,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Year vs year' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Year vs year' }))
     expect(await screen.findByText('What changed')).toBeInTheDocument()
   })
 })
