@@ -360,6 +360,17 @@ export function isReverseSplit(
   return e.splitFrom != null && e.splitTo != null ? e.splitFrom > e.splitTo : e.quantity < 0
 }
 
+/**
+ * Whether any of a holding is still held. A fully sold holding stays, at 0,
+ * for its history; so does dust a sale leaves (quantities keep 8 decimals),
+ * which counts as sold once it is worth less than 0.005 in its own currency
+ * (0.00 on screen). An unpriced holding with units still counts as held.
+ */
+export function isHeld(h: Pick<Holding, 'quantity' | 'price'>): boolean {
+  if (!(h.quantity > 0)) return false
+  return !(h.price > 0) || h.quantity * h.price >= 0.005
+}
+
 /** Whether a holding can be split: shares or units held, not gold. */
 export function canSplit(h: { assetClass: string; quantity: number }): boolean {
   return h.assetClass !== 'gold' && h.quantity > 0

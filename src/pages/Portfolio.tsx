@@ -40,6 +40,7 @@ import {
   goldUnitOf,
   groupByAccount,
   holdingQuantityText,
+  isHeld,
   listDividends,
   listPendingDividends,
   NO_ACCOUNT,
@@ -344,6 +345,8 @@ function HoldingsTab({
   onGroupByChange,
   search,
   pendingSymbols,
+  showSold,
+  onShowSoldChange,
 }: {
   portfolio: PortfolioData
   /** Account id -> name for row chips; undefined hides them. */
@@ -360,7 +363,17 @@ function HoldingsTab({
   search: string
   /** Symbols with a detected dividend waiting to be confirmed (a dot on the row). */
   pendingSymbols: ReadonlySet<string>
+  /** Whether the sold-out holdings (0 units left) are unfolded at the bottom. */
+  showSold: boolean
+  onShowSoldChange: (show: boolean) => void
 }) {
+  // Sold-out holdings (0 units, kept for their trade history) stay out of the
+  // groups and the allocation; they sit folded in their own section at the end.
+  const held = useMemo(() => portfolio.holdings.filter(isHeld), [portfolio.holdings])
+  const soldOut = useMemo(
+    () => portfolio.holdings.filter((h) => !isHeld(h)).sort((a, b) => a.symbol.localeCompare(b.symbol)),
+    [portfolio.holdings],
+  )
   // Text in the holdings search box; non-empty shows one flat list of matches.
   const [query, setQuery] = useState('')
   // The box shows from 4 holdings; with fewer (a narrower filter, a delete)
@@ -382,14 +395,14 @@ function HoldingsTab({
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const byAccount = groupBy === 'account'
   const accountGroups = useMemo(
-    () => (byAccount ? groupByAccount(portfolio.holdings) : []),
-    [byAccount, portfolio.holdings],
+    () => (byAccount ? groupByAccount(held) : []),
+    [byAccount, held],
   )
   // The allocation can also be seen by currency; that view leaves the list as it is.
   const [byCurrency, setByCurrency] = useState(false)
   const currencies = useMemo(
-    () => CURRENCY_ORDER.filter((c) => portfolio.holdings.some((h) => h.currency === c && h.marketValueTHB !== null)),
-    [portfolio.holdings],
+    () => CURRENCY_ORDER.filter((c) => held.some((h) => h.currency === c && h.marketValueTHB !== null)),
+    [held],
   )
   const lens: AllocationLens = byCurrency && currencies.length > 1 ? 'currency' : groupBy
   // The bar and its legend follow the grouping.
@@ -398,7 +411,7 @@ function HoldingsTab({
         key: c,
         label: c,
         color: CURRENCY_COLOR[c],
-        valueTHB: totalValueTHB(portfolio.holdings.filter((h) => h.currency === c)),
+        valueTHB: totalValueTHB(held.filter((h) => h.currency === c)),
       }))
     : byAccount
     ? accountGroups
@@ -427,7 +440,7 @@ function HoldingsTab({
     setByCurrency(next === 'currency')
     if (next !== 'currency' && next !== groupBy) onGroupByChange?.(next)
   }
-  const sortable = portfolio.holdings.length > 1
+  const sortable = held.length > 1
   const groupPct = roundPercents(accountGroups.map((g) => g.valueTHB))
   function toggleFold(key: string) {
     setFolded((prev) => {
@@ -626,7 +639,14 @@ function HoldingsTab({
             />
           )
         })}
-      {!needle && !byAccount && holdingGroups(portfolio.holdings).map(({ key, title, total, value, rows: groupRows }) => {
+      {!needle && held.length === 0 && (
+        <Card>
+          <CardBody className="py-8 text-center text-sm text-[var(--color-muted)]">
+            {t('Nothing held right now: every holding here has been sold.')}
+          </CardBody>
+        </Card>
+      )}
+      {!needle && !byAccount && holdingGroups(held).map(({ key, title, total, value, rows: groupRows }) => {
         const rows = sortHoldings(groupRows, sortBy)
         return (
           <section key={key} aria-label={title} className="space-y-1.5">
@@ -654,6 +674,46 @@ function HoldingsTab({
           </section>
         )
       })}
+      {!needle && soldOut.length > 0 && (
+        <section aria-label={t('Sold out')} className="overflow-hidden rounded-2xl bg-[var(--color-surface)] shadow-[var(--shadow-card)]">
+          <button
+            type="button"
+            aria-expanded={showSold}
+            aria-controls="portfolio-sold-out"
+            onClick={() => onShowSoldChange(!showSold)}
+            className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--color-canvas)] focus-visible:outline-2 focus-visible:outline-brand-500"
+          >
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-[var(--color-ink)]">
+                {t('Sold out')} <span className="tnum font-normal text-[var(--color-muted)]">({soldOut.length})</span>
+              </span>
+              {!showSold && (
+                <span className="block truncate text-xs text-[var(--color-muted)]">
+                  {soldOut.map((h) => h.symbol).join(', ')}
+                </span>
+              )}
+            </span>
+            <ChevronDown
+              size={18}
+              aria-hidden
+              className={'shrink-0 text-[var(--color-muted)] transition-transform motion-reduce:transition-none ' + (showSold ? 'rotate-180' : '')}
+            />
+          </button>
+          {showSold && (
+            <div id="portfolio-sold-out" className="divide-y divide-[var(--color-line)] border-t border-[var(--color-line)] px-4">
+              {soldOut.map((h) => (
+                <HoldingRow
+                  key={h.id}
+                  holding={h}
+                  account={accountNames && (h.accountId ? (accountNames.get(h.accountId) ?? '') : null)}
+                  search={search}
+                  pending={hasPendingDividend(pendingSymbols, h)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </>
   )
 }
@@ -936,6 +996,9 @@ export function Portfolio() {
     : isGroupBy(groupParam)
       ? groupParam
       : savedGroupBy
+  // `?sold=1` keeps the sold-out section open, so coming back from one of
+  // its holdings finds it as it was.
+  const showSold = params.get('sold') === '1'
   const search = params.toString() ? `?${params.toString()}` : ''
   // Holdings deleted but still inside their undo window.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
@@ -1153,6 +1216,18 @@ export function Portfolio() {
       (prev) => {
         const p = new URLSearchParams(prev)
         p.set('group', next)
+        return p
+      },
+      { replace: true },
+    )
+  }
+
+  function changeShowSold(show: boolean) {
+    setParams(
+      (prev) => {
+        const p = new URLSearchParams(prev)
+        if (show) p.set('sold', '1')
+        else p.delete('sold')
         return p
       },
       { replace: true },
@@ -1411,6 +1486,8 @@ export function Portfolio() {
               onGroupByChange={accountFilter ? undefined : changeGroupBy}
               search={search}
               pendingSymbols={pendingSymbols}
+              showSold={showSold}
+              onShowSoldChange={changeShowSold}
             />
             {shown.fx.usdThb !== null && <FxNote fx={shown.fx} unconverted={shown.unconvertedCount} />}
           </>

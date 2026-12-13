@@ -383,6 +383,8 @@ export const th: Record<string, string> = {
   'Search results': 'ผลการค้นหา',
   'No holdings match "{query}"': 'ไม่พบสินทรัพย์ที่ตรงกับ "{query}"',
   '{count} matching': 'พบ {count} รายการ',
+  'Sold out': 'ขายหมดแล้ว',
+  'Nothing held right now: every holding here has been sold.': 'ตอนนี้ไม่มีสินทรัพย์ที่ถืออยู่ ขายหมดแล้วทุกตัว',
   'e.g. PTT': 'เช่น PTT',
   'e.g. PTT PCL': 'เช่น ปตท.',
   'e.g. K-USA-A(A)': 'เช่น K-USA-A(A)',
