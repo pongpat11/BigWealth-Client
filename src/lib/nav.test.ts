@@ -34,10 +34,19 @@ describe('normalizeLayout', () => {
     expect([...out.tabs, ...out.more].sort()).toEqual([...ALL].sort())
   })
 
-  it('caps the tab bar at four, moving the rest to the top of more', () => {
+  it('caps the tab bar at three, moving the rest to the top of more', () => {
     const out = normalizeLayout({ tabs: ['/', '/goals', '/debts', '/reports', '/labels'] })
-    expect(out.tabs).toEqual(['/', '/goals', '/debts', '/reports'])
-    expect(out.more[0]).toBe('/labels')
+    expect(out.tabs).toEqual(['/', '/goals', '/debts'])
+    expect(out.more.slice(0, 2)).toEqual(['/reports', '/labels'])
+  })
+
+  it('moves the fourth tab of an older four-tab layout to More', () => {
+    const out = normalizeLayout({
+      tabs: ['/', '/transactions', '/portfolio', '/budgets'],
+      more: ALL.filter((p) => !['/', '/transactions', '/portfolio', '/budgets'].includes(p)),
+    })
+    expect(out.tabs).toEqual(['/', '/transactions', '/portfolio'])
+    expect(out.more[0]).toBe('/budgets')
   })
 
   it('tops a short tab bar up to two from the defaults', () => {
