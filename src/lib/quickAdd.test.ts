@@ -7,6 +7,7 @@ import {
   entryToInput,
   formatKeypadAmount,
   frequentEntries,
+  guessCategory,
   loadQuickAddPrefs,
   pressKey,
   rankAccounts,
@@ -186,5 +187,35 @@ describe('prefs', () => {
     expect(loadQuickAddPrefs()).toEqual({ type: 'income', account: { income: 'kbank' }, toAccount: 'cash' })
     localStorage.setItem('bw.quickAdd', '{not json')
     expect(loadQuickAddPrefs().type).toBe('expense')
+  })
+})
+
+describe('guessCategory', () => {
+  const history = [
+    tx({ note: 'Grab to office', categoryId: 'transport', subCategoryId: 'taxi' }),
+    tx({ note: 'grab home', categoryId: 'transport', subCategoryId: 'taxi' }),
+    tx({ note: 'GrabFood lunch', categoryId: 'food', subCategoryId: null }),
+    tx({ note: 'ข้าวมันไก่', categoryId: 'food', subCategoryId: 'lunch' }),
+    tx({ note: 'Salary', type: 'income', categoryId: 'salary' }),
+  ]
+
+  it('picks the category used most with notes like it, and its sub-category', () => {
+    expect(guessCategory('grab', history, 'expense')).toEqual({ categoryId: 'transport', subCategoryId: 'taxi' })
+    expect(guessCategory('  GRAB  to', history, 'expense')).toEqual({ categoryId: 'transport', subCategoryId: 'taxi' })
+    expect(guessCategory('ข้าว', history, 'expense')).toEqual({ categoryId: 'food', subCategoryId: 'lunch' })
+  })
+
+  it('matches inside a note from three characters', () => {
+    expect(guessCategory('lunch', history, 'expense')).toEqual({ categoryId: 'food', subCategoryId: null })
+    expect(guessCategory('ch', history, 'expense')).toBeNull()
+  })
+
+  it('stays quiet for short notes, other kinds, no match or a tie', () => {
+    expect(guessCategory('g', history, 'expense')).toBeNull()
+    expect(guessCategory('salary', history, 'expense')).toBeNull()
+    expect(guessCategory('salary', history, 'income')).toEqual({ categoryId: 'salary', subCategoryId: null })
+    expect(guessCategory('rent', history, 'expense')).toBeNull()
+    const tied = [tx({ note: 'tea', categoryId: 'coffee' }), tx({ note: 'tea', categoryId: 'food' })]
+    expect(guessCategory('tea', tied, 'expense')).toBeNull()
   })
 })

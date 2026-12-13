@@ -8,7 +8,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
-import { Delete, NotebookPen, Plus, Tags, X } from 'lucide-react'
+import { CalendarDays, ChevronDown, Delete, Plus, Sparkles, Tags, Wallet, X } from 'lucide-react'
 import { Card, CardBody } from '@/components/ui/Card'
 import { Icon } from '@/components/ui/Icon'
 import { Sheet } from '@/components/ui/Sheet'
@@ -17,7 +17,7 @@ import { ApiError } from '@/lib/api'
 import { listAccounts, type Account } from '@/lib/accounts'
 import { listCategories, type Category } from '@/lib/categories'
 import { categoryColor } from '@/lib/categoryColor'
-import { browserTimezone, formatTHB, nowDateTimeLocalValue } from '@/lib/format'
+import { browserTimezone, formatDateTime, formatTHB, nowDateTimeLocalValue } from '@/lib/format'
 import { t } from '@/lib/i18n'
 import { listLabels, type Label } from '@/lib/labels'
 import {
@@ -25,6 +25,7 @@ import {
   entryToInput,
   formatKeypadAmount,
   frequentEntries,
+  guessCategory,
   HISTORY_SIZE,
   loadQuickAddPrefs,
   pressKey,
@@ -110,6 +111,44 @@ function Chip({
   )
 }
 
+/** A chip in the meta row: shows the current choice and opens its options below. */
+function MetaChip({
+  open,
+  onClick,
+  label,
+  icon,
+  children,
+}: {
+  open: boolean
+  onClick: () => void
+  label: string
+  icon: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={label}
+      onClick={onClick}
+      className={cn(
+        'inline-flex h-9 min-w-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium text-[var(--color-ink)] transition-colors',
+        open
+          ? 'border-brand-500 bg-brand-500/10'
+          : 'border-[var(--color-line)] bg-[var(--color-surface)] hover:bg-[var(--color-canvas)]',
+      )}
+    >
+      <span className="shrink-0 text-[var(--color-muted)]">{icon}</span>
+      <span className="truncate">{children}</span>
+      <ChevronDown
+        size={14}
+        aria-hidden
+        className={cn('shrink-0 text-[var(--color-muted)] transition-transform', open && 'rotate-180')}
+      />
+    </button>
+  )
+}
+
 function FieldLabel({ children }: { children: ReactNode }) {
   return <p className="mb-1.5 text-[12px] font-medium text-[var(--color-muted)]">{children}</p>
 }
@@ -129,10 +168,16 @@ function entryTitle(e: FrequentEntry): string {
 export function QuickAddSheet({
   onClose,
   onCreated,
+  onUndo,
 }: {
   onClose: () => void
-  /** Called with the saved transaction; the sheet is done after this. */
-  onCreated: (tx: Transaction) => void
+  /**
+   * Called with the saved transaction. The sheet is done after this, unless
+   * `keepOpen` says it stays for the next entry.
+   */
+  onCreated: (tx: Transaction, opts?: { keepOpen?: boolean }) => void
+  /** Takes back an entry saved with the sheet kept open. */
+  onUndo: (tx: Transaction) => void
 }) {
   const [prefs] = useState(loadQuickAddPrefs)
   const [type, setType] = useState<TransactionKind>(prefs.type)
@@ -146,10 +191,14 @@ export function QuickAddSheet({
   const [allCategories, setAllCategories] = useState(false)
   const [dateChoice, setDateChoice] = useState<DateChoice>('today')
   const [customDate, setCustomDate] = useState(nowDateTimeLocalValue)
-  const [noteOpen, setNoteOpen] = useState(false)
   const [note, setNote] = useState('')
-  const [labelsOpen, setLabelsOpen] = useState(false)
   const [labelIds, setLabelIds] = useState<string[]>([])
+  // Whether you picked the category yourself (else a guess from the note may fill it).
+  const [categoryPicked, setCategoryPicked] = useState(false)
+  // Which meta chip's options are open below the row.
+  const [panel, setPanel] = useState<'account' | 'date' | 'labels' | null>(null)
+  // The entry just saved with "Save + add another", for its Undo.
+  const [lastSaved, setLastSaved] = useState<Transaction | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -205,14 +254,24 @@ export function QuickAddSheet({
   const accountCurrency = asCurrency(fromAccount?.currency) ?? asCurrency(toAccount?.currency)
   const currency: Currency = accountCurrency ?? freeCurrency
 
+  // Until you pick a category, one guessed from the note fills it.
+  const guess = useMemo(
+    () => (isTransfer ? null : guessCategory(note, history, type)),
+    [note, history, type, isTransfer],
+  )
+  const guessing =
+    !categoryPicked && guess !== null && rankedCategories.some((c) => c.id === guess.categoryId)
+  const effectiveCategoryId = guessing ? guess.categoryId : categoryId
+  const effectiveSubCategoryId = guessing ? (guess.subCategoryId ?? '') : subCategoryId
+
   const shownCategories =
     allCategories || rankedCategories.length <= TOP_CATEGORIES + 1
       ? rankedCategories
       : rankedCategories.slice(0, TOP_CATEGORIES)
   // Keep the picked category visible even when it sits past the top few.
-  const picked = rankedCategories.find((c) => c.id === categoryId)
+  const picked = rankedCategories.find((c) => c.id === effectiveCategoryId)
   if (picked && !shownCategories.includes(picked)) shownCategories.push(picked)
-  const subCategories = categories.filter((c) => c.parentId === categoryId)
+  const subCategories = categories.filter((c) => c.parentId === effectiveCategoryId)
   const toOptions = accounts.filter(
     (a) => a.id !== effectiveAccountId && (!fromAccount || a.currency === fromAccount.currency),
   )
@@ -251,10 +310,16 @@ export function QuickAddSheet({
     setType(next)
     setCategoryId('')
     setSubCategoryId('')
+    setCategoryPicked(false)
     setAccountId(null)
     setToAccountId(null)
     setAllCategories(false)
+    setPanel(null)
     setError(null)
+  }
+
+  function togglePanel(next: 'account' | 'date' | 'labels') {
+    setPanel((open) => (open === next ? null : next))
   }
 
   function press(key: KeypadKey) {
@@ -285,7 +350,10 @@ export function QuickAddSheet({
   // `saving === false`, and would save the entry twice.
   const savingRef = useRef(false)
 
-  async function send(input: TransactionInput) {
+  // Set by "Save + add another" just before the form submits.
+  const keepOpenRef = useRef(false)
+
+  async function send(input: TransactionInput, keepOpen = false) {
     if (savingRef.current) return
     savingRef.current = true
     setSaving(true)
@@ -293,7 +361,22 @@ export function QuickAddSheet({
     try {
       const saved = await createTransaction(input)
       remember(input)
-      onCreated(saved)
+      if (!keepOpen) {
+        onCreated(saved)
+        return
+      }
+      // Ready for the next one: same type, account and date; the rest cleared.
+      setAmount('')
+      setNote('')
+      setLabelIds([])
+      setCategoryId('')
+      setSubCategoryId('')
+      setCategoryPicked(false)
+      setPanel(null)
+      setLastSaved(saved)
+      savingRef.current = false
+      setSaving(false)
+      onCreated(saved, { keepOpen: true })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('Could not save. Try again.'))
       savingRef.current = false
@@ -303,6 +386,8 @@ export function QuickAddSheet({
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    const keepOpen = keepOpenRef.current
+    keepOpenRef.current = false
     if (savingRef.current) return
     const value = Number(amount)
     if (!amount || !(value > 0)) {
@@ -336,30 +421,76 @@ export function QuickAddSheet({
         setError(t('Both accounts must be in the same currency.'))
         return
       }
-      void send({
-        ...common,
-        accountId: effectiveAccountId || undefined,
-        toAccountId: effectiveToAccountId || undefined,
-      })
+      void send(
+        {
+          ...common,
+          accountId: effectiveAccountId || undefined,
+          toAccountId: effectiveToAccountId || undefined,
+        },
+        keepOpen,
+      )
       return
     }
-    if (!categoryId) {
+    if (!effectiveCategoryId) {
       setError(t('Pick a category.'))
       return
     }
-    void send({
-      ...common,
-      categoryId,
-      subCategoryId: subCategoryId || undefined,
-      accountId: effectiveAccountId || undefined,
-    })
+    void send(
+      {
+        ...common,
+        categoryId: effectiveCategoryId,
+        subCategoryId: effectiveSubCategoryId || undefined,
+        accountId: effectiveAccountId || undefined,
+      },
+      keepOpen,
+    )
   }
 
   function repeat(entry: FrequentEntry) {
     void send(entryToInput(entry, new Date(), browserTimezone()))
   }
 
+  // The source account's chips: for a transfer its own row, otherwise the
+  // options under the account chip.
+  function fromAccountChips() {
+    return (
+      <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+        {rankedAccounts.map((a) => (
+          <Chip
+            key={a.id}
+            active={effectiveAccountId === a.id}
+            onClick={() => {
+              setAccountId(a.id)
+              if (
+                isTransfer &&
+                (effectiveToAccountId === a.id ||
+                  accounts.find((x) => x.id === effectiveToAccountId)?.currency !==
+                    a.currency)
+              ) {
+                setToAccountId('')
+              }
+            }}
+          >
+            {a.name}
+          </Chip>
+        ))}
+        <Chip active={effectiveAccountId === ''} onClick={() => setAccountId('')}>
+          {isTransfer ? t('Nowhere') : t('No account')}
+        </Chip>
+      </div>
+    )
+  }
+
   const sign = type === 'income' ? '+' : type === 'expense' ? '−' : ''
+  const customTime = new Date(customDate)
+  const dateText =
+    dateChoice === 'today'
+      ? t('Today')
+      : dateChoice === 'yesterday'
+        ? t('Yesterday')
+        : Number.isNaN(customTime.getTime())
+          ? t('Other date')
+          : formatDateTime(customTime.toISOString())
 
   return (
     <Sheet label={t('Quick add')} onClose={onClose}>
@@ -382,6 +513,28 @@ export function QuickAddSheet({
                 <X size={18} aria-hidden />
               </button>
             </div>
+
+            {lastSaved && (
+              <div
+                role="status"
+                className="flex items-center justify-between gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-sm text-[var(--color-ink)]"
+              >
+                <span className="tnum min-w-0 truncate">
+                  {t('Saved {amount}', { amount: money(lastSaved.amount, lastSaved.currency) })} ·{' '}
+                  {t('Add the next one')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUndo(lastSaved)
+                    setLastSaved(null)
+                  }}
+                  className="shrink-0 font-semibold text-brand-700 hover:text-brand-800"
+                >
+                  {t('Undo')}
+                </button>
+              </div>
+            )}
 
             {favorites.length > 0 && (
               <div>
@@ -479,6 +632,23 @@ export function QuickAddSheet({
               </output>
             </div>
 
+            <div>
+              <input
+                type="text"
+                aria-label={t('Note (optional)')}
+                placeholder={t('e.g. Lunch with team')}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                className="h-10 w-full rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] px-3 text-[15px] text-[var(--color-ink)] placeholder:text-[var(--color-muted)] focus-visible:outline-2 focus-visible:outline-brand-500"
+              />
+              {guessing && (
+                <p className="mt-1 flex items-center gap-1 text-xs font-medium text-brand-700">
+                  <Sparkles size={12} aria-hidden />
+                  {t('Category guessed from your note')}
+                </p>
+              )}
+            </div>
+
             {error && (
               <p
                 role="alert"
@@ -495,11 +665,12 @@ export function QuickAddSheet({
                   {shownCategories.map((c) => (
                     <Chip
                       key={c.id}
-                      active={categoryId === c.id}
+                      active={effectiveCategoryId === c.id}
                       color={categoryColor(c)}
                       onClick={() => {
                         setCategoryId(c.id)
                         setSubCategoryId('')
+                        setCategoryPicked(true)
                         setError(null)
                       }}
                     >
@@ -522,8 +693,13 @@ export function QuickAddSheet({
                     {subCategories.map((s) => (
                       <Chip
                         key={s.id}
-                        active={subCategoryId === s.id}
-                        onClick={() => setSubCategoryId(subCategoryId === s.id ? '' : s.id)}
+                        active={effectiveSubCategoryId === s.id}
+                        onClick={() => {
+                          // Picking a sub-category keeps the guessed category as your own pick.
+                          setCategoryId(effectiveCategoryId)
+                          setCategoryPicked(true)
+                          setSubCategoryId(effectiveSubCategoryId === s.id ? '' : s.id)
+                        }}
                       >
                         {s.name}
                       </Chip>
@@ -533,33 +709,10 @@ export function QuickAddSheet({
               </div>
             )}
 
-            {accounts.length > 0 && (
+            {isTransfer && accounts.length > 0 && (
               <div>
-                <FieldLabel>{isTransfer ? t('From account') : t('Account')}</FieldLabel>
-                <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
-                  {rankedAccounts.map((a) => (
-                    <Chip
-                      key={a.id}
-                      active={effectiveAccountId === a.id}
-                      onClick={() => {
-                        setAccountId(a.id)
-                        if (
-                          isTransfer &&
-                          (effectiveToAccountId === a.id ||
-                            accounts.find((x) => x.id === effectiveToAccountId)?.currency !==
-                              a.currency)
-                        ) {
-                          setToAccountId('')
-                        }
-                      }}
-                    >
-                      {a.name}
-                    </Chip>
-                  ))}
-                  <Chip active={effectiveAccountId === ''} onClick={() => setAccountId('')}>
-                    {isTransfer ? t('Nowhere') : t('No account')}
-                  </Chip>
-                </div>
+                <FieldLabel>{t('From account')}</FieldLabel>
+                {fromAccountChips()}
               </div>
             )}
 
@@ -583,60 +736,64 @@ export function QuickAddSheet({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-1">
-              <Chip active={dateChoice === 'today'} onClick={() => setDateChoice('today')}>
-                {t('Today')}
-              </Chip>
-              <Chip active={dateChoice === 'yesterday'} onClick={() => setDateChoice('yesterday')}>
-                {t('Yesterday')}
-              </Chip>
-              {dateChoice === 'custom' ? (
-                <input
-                  type="datetime-local"
-                  aria-label={t('Date & time')}
-                  value={customDate}
-                  onChange={(e) => setCustomDate(e.target.value)}
-                  className="h-9 rounded-full border border-brand-500 bg-[var(--color-surface)] px-3 text-[13px] text-[var(--color-ink)]"
-                />
-              ) : (
-                <Chip active={false} onClick={() => setDateChoice('custom')}>
-                  {t('Other date')}
-                </Chip>
-              )}
-              <Chip
-                active={noteOpen || note.trim() !== ''}
-                label={t('Note (optional)')}
-                compact
-                onClick={() => setNoteOpen((o) => !o)}
-              >
-                <NotebookPen size={14} aria-hidden />
-              </Chip>
-              {labels.length > 0 && (
-                <Chip
-                  active={labelsOpen || labelIds.length > 0}
-                  label={t('Labels')}
-                  compact
-                  onClick={() => setLabelsOpen((o) => !o)}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!isTransfer && accounts.length > 0 && (
+                <MetaChip
+                  open={panel === 'account'}
+                  label={t('Account: {name}', { name: fromAccount?.name ?? t('No account') })}
+                  icon={<Wallet size={14} aria-hidden />}
+                  onClick={() => togglePanel('account')}
                 >
-                  <Tags size={14} aria-hidden />
-                  {labelIds.length > 0 && labelIds.length}
-                </Chip>
+                  {fromAccount?.name ?? t('No account')}
+                </MetaChip>
+              )}
+              <MetaChip
+                open={panel === 'date'}
+                label={t('Date: {date}', { date: dateText })}
+                icon={<CalendarDays size={14} aria-hidden />}
+                onClick={() => togglePanel('date')}
+              >
+                {dateText}
+              </MetaChip>
+              {labels.length > 0 && (
+                <MetaChip
+                  open={panel === 'labels'}
+                  label={t('Labels')}
+                  icon={<Tags size={14} aria-hidden />}
+                  onClick={() => togglePanel('labels')}
+                >
+                  {labelIds.length > 0 ? `${t('Labels')} · ${labelIds.length}` : t('Labels')}
+                </MetaChip>
               )}
             </div>
 
-            {noteOpen && (
-              <input
-                type="text"
-                aria-label={t('Note (optional)')}
-                placeholder={t('e.g. Lunch with team')}
-                value={note}
-                autoFocus
-                onChange={(e) => setNote(e.target.value)}
-                className="h-10 w-full rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] px-3 text-[15px] text-[var(--color-ink)] focus-visible:outline-2 focus-visible:outline-brand-500"
-              />
+            {!isTransfer && panel === 'account' && accounts.length > 0 && fromAccountChips()}
+
+            {panel === 'date' && (
+              <div className="flex flex-wrap items-center gap-1">
+                <Chip active={dateChoice === 'today'} onClick={() => setDateChoice('today')}>
+                  {t('Today')}
+                </Chip>
+                <Chip active={dateChoice === 'yesterday'} onClick={() => setDateChoice('yesterday')}>
+                  {t('Yesterday')}
+                </Chip>
+                {dateChoice === 'custom' ? (
+                  <input
+                    type="datetime-local"
+                    aria-label={t('Date & time')}
+                    value={customDate}
+                    onChange={(e) => setCustomDate(e.target.value)}
+                    className="h-9 rounded-full border border-brand-500 bg-[var(--color-surface)] px-3 text-[13px] text-[var(--color-ink)]"
+                  />
+                ) : (
+                  <Chip active={false} onClick={() => setDateChoice('custom')}>
+                    {t('Other date')}
+                  </Chip>
+                )}
+              </div>
             )}
 
-            {labelsOpen && labels.length > 0 && (
+            {panel === 'labels' && labels.length > 0 && (
               <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('Labels')}>
                 {labels.map((l) => (
                   <Chip
@@ -665,13 +822,25 @@ export function QuickAddSheet({
               ))}
             </div>
 
-            <button
-              type="submit"
-              disabled={saving}
-              className="flex h-12 w-full items-center justify-center rounded-xl bg-brand-600 text-[15px] font-semibold text-white transition-colors hover:bg-brand-700 active:bg-brand-800 disabled:opacity-60"
-            >
-              {saving ? t('Saving…') : t('Save')}
-            </button>
+            <div className="grid grid-cols-[2fr_3fr] gap-2">
+              <button
+                type="submit"
+                disabled={saving}
+                onClick={() => {
+                  keepOpenRef.current = true
+                }}
+                className="flex h-12 items-center justify-center rounded-xl border border-[var(--color-line)] bg-[var(--color-surface)] px-2 text-sm font-semibold text-[var(--color-ink)] transition-colors hover:bg-[var(--color-canvas)] disabled:opacity-60"
+              >
+                {t('Save + add another')}
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex h-12 items-center justify-center rounded-xl bg-brand-600 text-[15px] font-semibold text-white transition-colors hover:bg-brand-700 active:bg-brand-800 disabled:opacity-60"
+              >
+                {saving ? t('Saving…') : t('Save')}
+              </button>
+            </div>
           </form>
         </CardBody>
       </Card>
@@ -713,9 +882,12 @@ export function QuickAddProvider({
     return () => clearTimeout(timer)
   }, [toast])
 
-  function created(tx: Transaction) {
-    setOpen(false)
-    setToast({ id: ++nextId.current, tx })
+  function created(tx: Transaction, opts?: { keepOpen?: boolean }) {
+    // Kept open for the next entry, the sheet shows its own Undo.
+    if (!opts?.keepOpen) {
+      setOpen(false)
+      setToast({ id: ++nextId.current, tx })
+    }
     if (!announceTransactionChange({ kind: 'created', tx })) onChange()
   }
 
@@ -748,7 +920,7 @@ export function QuickAddProvider({
       >
         <Plus size={26} aria-hidden />
       </button>
-      {open && <QuickAddSheet onClose={() => setOpen(false)} onCreated={created} />}
+      {open && <QuickAddSheet onClose={() => setOpen(false)} onCreated={created} onUndo={undo} />}
       {toast &&
         ('tx' in toast ? (
           <UndoToast

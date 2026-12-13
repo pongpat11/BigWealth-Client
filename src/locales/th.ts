@@ -45,6 +45,11 @@ export const th: Record<string, string> = {
   "You're offline. Data can't load or save until you reconnect.":
     'คุณออฟไลน์อยู่ จะโหลดหรือบันทึกข้อมูลไม่ได้จนกว่าจะเชื่อมต่ออีกครั้ง',
   Undo: 'เลิกทำ',
+  'Account: {name}': 'บัญชี: {name}',
+  'Date: {date}': 'วันที่: {date}',
+  'Category guessed from your note': 'เดาหมวดจากบันทึกให้แล้ว',
+  'Add the next one': 'เพิ่มรายการต่อไปได้เลย',
+  'Save + add another': 'บันทึก + เพิ่มต่อ',
   Dismiss: 'ปิด',
   'Page not found': 'ไม่พบหน้านี้',
   "There's nothing at this address. It may have been moved or mistyped.":
