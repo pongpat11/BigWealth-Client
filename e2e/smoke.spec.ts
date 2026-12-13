@@ -27,8 +27,8 @@ test('adding an expense shows it in the transactions list', async ({ page }) => 
   await signIn(page, '/transactions')
   await expect(page).toHaveURL(/\/transactions/)
 
-  // Add opens the quick-add sheet: keypad, category chips, note.
-  await page.getByRole('button', { name: /^add$/i }).click()
+  // The + (tab bar on phones, floating button on desktop) opens the quick-add sheet.
+  await page.getByRole('button', { name: 'Quick add' }).click()
   const sheet = page.getByRole('dialog', { name: 'Quick add' })
   const keypad = sheet.getByRole('group', { name: 'Keypad' })
   for (const key of ['2', '4', '5']) await keypad.getByRole('button', { name: key, exact: true }).click()
