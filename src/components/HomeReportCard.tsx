@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { Icon } from '@/components/ui/Icon'
+import { Skeleton } from '@/components/ui/Skeleton'
 import { categoryColor, categoryIconColor } from '@/lib/categoryColor'
 import { formatMonth, formatSignedTHB, formatTHB } from '@/lib/format'
 import { t } from '@/lib/i18n'
@@ -20,22 +21,36 @@ const TOP_CATEGORIES = 3
  * This month's report, cut down to what matters at a glance: what is left
  * over, income and spending, and where most of the money went. Best effort:
  * on failure, or with nothing recorded this month, the card isn't shown.
+ * While loading it holds its place, so the cards below don't jump down.
  * Budget warnings stay in AlertsCard.
  */
 export function HomeReportCard() {
-  const [report, setReport] = useState<Report | null>(null)
+  // undefined: loading; null: failed.
+  const [report, setReport] = useState<Report | null | undefined>(undefined)
 
   useEffect(() => {
     let active = true
     getReport('1M')
       .then((r) => active && setReport(r))
-      .catch(() => undefined)
+      .catch(() => active && setReport(null))
     return () => {
       active = false
     }
   }, [])
 
-  if (!report || (report.totalIncome <= 0 && report.totalExpense <= 0)) return null
+  if (report === undefined) {
+    return (
+      <Card aria-busy="true" aria-label={t('Loading…')}>
+        <CardBody className="space-y-4">
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-16 w-48" />
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-28 w-full" />
+        </CardBody>
+      </Card>
+    )
+  }
+  if (report === null || (report.totalIncome <= 0 && report.totalExpense <= 0)) return null
 
   const net = report.totalIncome - report.totalExpense
   const savingsRate = report.totalIncome > 0 ? Math.round((net / report.totalIncome) * 100) : null
@@ -111,12 +126,8 @@ export function HomeReportCard() {
               {top.map((c) => {
                 const color = categoryColor(c)
                 const share = report.totalExpense > 0 ? Math.round((c.amount / report.totalExpense) * 100) : 0
-                return (
-                  <li key={c.categoryId ?? 'none'}>
-                    <Link
-                      to={transactionsLink(report, { type: 'expense', category: c.categoryId ?? undefined })}
-                      className="flex items-center gap-2.5"
-                    >
+                const row = (
+                  <>
                       <span
                         className="flex size-8 shrink-0 items-center justify-center rounded-full"
                         style={{ background: `${color}1f`, color: categoryIconColor(c) }}
@@ -143,7 +154,21 @@ export function HomeReportCard() {
                           />
                         </span>
                       </span>
-                    </Link>
+                  </>
+                )
+                return (
+                  <li key={c.categoryId ?? 'none'}>
+                    {/* Transactions can't filter to "no category", so that row isn't a link. */}
+                    {c.categoryId ? (
+                      <Link
+                        to={transactionsLink(report, { type: 'expense', category: c.categoryId })}
+                        className="flex items-center gap-2.5"
+                      >
+                        {row}
+                      </Link>
+                    ) : (
+                      <div className="flex items-center gap-2.5">{row}</div>
+                    )}
                   </li>
                 )
               })}

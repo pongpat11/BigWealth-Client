@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HomeReportCard } from './HomeReportCard'
@@ -94,19 +94,34 @@ describe('HomeReportCard', () => {
     expect(screen.queryByText(/than last month/)).not.toBeInTheDocument()
   })
 
+  it("doesn't link the uncategorized row, as Transactions can't filter to it", async () => {
+    vi.mocked(reportsApi.getReport).mockResolvedValue(
+      makeReport({ spendingByCategory: [cat('food', 'Food', 20000), cat(null, 'Other', 9000)] }),
+    )
+    renderCard()
+    expect(await screen.findByText('Uncategorized')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Uncategorized/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Food/ })).toBeInTheDocument()
+  })
+
+  it('holds its place while loading', () => {
+    vi.mocked(reportsApi.getReport).mockReturnValue(new Promise(() => {}))
+    renderCard()
+    expect(screen.getByLabelText('Loading…')).toHaveAttribute('aria-busy', 'true')
+  })
+
   it('is hidden when nothing is recorded this month', async () => {
     const report = makeReport({ totalIncome: 0, totalExpense: 0, spendingByCategory: [] })
     vi.mocked(reportsApi.getReport).mockResolvedValue(report)
     const { container } = renderCard()
-    await vi.waitFor(() => expect(reportsApi.getReport).toHaveBeenCalled())
-    await Promise.resolve()
-    expect(container).toBeEmptyDOMElement()
+    expect(screen.getByLabelText('Loading…')).toBeInTheDocument()
+    await waitFor(() => expect(container).toBeEmptyDOMElement())
   })
 
   it('is hidden when the report fails to load', async () => {
     vi.mocked(reportsApi.getReport).mockRejectedValue(new Error('offline'))
     const { container } = renderCard()
-    await vi.waitFor(() => expect(reportsApi.getReport).toHaveBeenCalled())
-    expect(container).toBeEmptyDOMElement()
+    expect(screen.getByLabelText('Loading…')).toBeInTheDocument()
+    await waitFor(() => expect(container).toBeEmptyDOMElement())
   })
 })
