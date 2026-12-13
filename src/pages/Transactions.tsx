@@ -781,18 +781,24 @@ export function Transactions() {
     setParams({}, { replace: true })
   }
 
-  function clearDates() {
+  /** Drop the given filters from the URL, keeping the rest (the search too). */
+  function clearParams(keys: string[]) {
     setSelectedIds(new Set())
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev)
-        next.delete('from')
-        next.delete('to')
+        keys.forEach((k) => next.delete(k))
         return next
       },
       { replace: true },
     )
   }
+
+  const clearDates = () => clearParams(['from', 'to'])
+  // The filter chips and the filter sheet clear only what they show: the
+  // search box keeps its text.
+  const clearPanelFilters = () =>
+    clearParams(['type', 'account', 'category', 'label', 'currency', 'from', 'to'])
 
   function closeForm() {
     setFormOpen(false)
@@ -1063,7 +1069,7 @@ export function Transactions() {
             {activeFilters.length > 1 && (
               <button
                 type="button"
-                onClick={clearFilters}
+                onClick={clearPanelFilters}
                 className="h-8 px-1 text-[13px] font-medium text-[var(--color-muted)] hover:text-[var(--color-ink)]"
               >
                 {t('Clear all')}
@@ -1108,7 +1114,7 @@ export function Transactions() {
                   {panelFilterCount > 0 && (
                     <button
                       type="button"
-                      onClick={clearFilters}
+                      onClick={clearPanelFilters}
                       className="text-sm font-medium text-brand-600 hover:text-brand-700"
                     >
                       {t('Clear filters')}

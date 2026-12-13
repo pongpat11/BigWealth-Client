@@ -115,6 +115,21 @@ describe('Transactions page', () => {
     expect(await screen.findByRole('button', { name: 'Remove filter: Trip' })).toBeInTheDocument()
   })
 
+  it('clears the filter chips without clearing the search', async () => {
+    vi.mocked(api.listTransactionPage).mockResolvedValue(page([]))
+    const user = userEvent.setup()
+    renderPage('/transactions?q=grab&type=expense&currency=THB')
+    await user.click(await screen.findByRole('button', { name: 'Clear all' }))
+
+    await waitFor(() =>
+      expect(api.listTransactionPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ q: 'grab', type: undefined, currency: undefined }),
+      ),
+    )
+    expect(screen.getByRole('searchbox', { name: 'Search notes' })).toHaveValue('grab')
+    expect(screen.queryByRole('button', { name: /Remove filter/ })).not.toBeInTheDocument()
+  })
+
   it('keeps a THB-only filter from a report link, and an unknown label visible', async () => {
     vi.mocked(api.listTransactionPage).mockResolvedValue(page([]))
     vi.mocked(labelsApi.listLabels).mockResolvedValue([])
