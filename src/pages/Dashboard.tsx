@@ -12,6 +12,7 @@ import {
   XAxis,
 } from 'recharts'
 import { AlertsCard } from '@/components/AlertsCard'
+import { HomeReportCard } from '@/components/HomeReportCard'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import { ChartFrame, ChartTooltip } from '@/components/ui/ChartFrame'
 import { Button } from '@/components/ui/Button'
@@ -236,6 +237,8 @@ export function Dashboard() {
           </div>
 
           <AlertsCard accounts={accounts} />
+
+          <HomeReportCard />
 
           {/* Cash flow */}
           <Card>

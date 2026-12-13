@@ -947,4 +947,10 @@ export const th: Record<string, string> = {
   '{n} to confirm': 'รอยืนยัน {n} รายการ',
   'Found automatically and confirmed by you': 'ระบบพบเองและคุณยืนยันแล้ว',
   'auto': 'อัตโนมัติ',
+  // Home report card
+  'Report — {month}': 'รายงาน {month}',
+  'See report ›': 'ดูรายงาน ›',
+  'Saved {pct}%': 'ออม {pct}%',
+  'Spent {pct}% less than last month': 'ใช้น้อยกว่าเดือนก่อน {pct}%',
+  'Spent {pct}% more than last month': 'ใช้มากกว่าเดือนก่อน {pct}%',
 }
