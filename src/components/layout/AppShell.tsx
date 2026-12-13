@@ -1,13 +1,13 @@
 import { Suspense, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { LogOut, MoreHorizontal } from 'lucide-react'
+import { LogOut, MoreHorizontal, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { logout } from '@/lib/auth'
 import { t } from '@/lib/i18n'
 import { navItem, useNavLayout, type NavItem } from '@/lib/nav'
 import { runRecurring } from '@/lib/recurring'
 import { resyncPush } from '@/lib/push'
-import { QuickAddProvider } from '@/components/QuickAdd'
+import { QuickAddProvider, useQuickAdd } from '@/components/QuickAdd'
 import { ErrorBoundary } from './ErrorBoundary'
 import { PageFallback } from './PageFallback'
 import { prefetchPages } from '@/pages/lazy'
@@ -62,15 +62,36 @@ function TabLink({
   )
 }
 
+/** The raised + in the middle of the tab bar: opens the quick-add sheet. */
+function AddTab() {
+  const quickAdd = useQuickAdd()
+  return (
+    <div className="flex min-w-0 flex-1 justify-center">
+      <button
+        type="button"
+        data-add-tab
+        aria-label={t('Quick add')}
+        onClick={() => quickAdd?.()}
+        className="-mt-5 flex size-14 items-center justify-center rounded-full border-4 border-[var(--color-canvas)] bg-brand-600 text-white shadow-lg transition-transform hover:bg-brand-700 active:scale-95"
+      >
+        <Plus size={24} strokeWidth={2.5} aria-hidden />
+      </button>
+    </div>
+  )
+}
+
 const LONG_PRESS_MS = 500
 
 /**
- * Mobile bottom tab bar: the user's tabs, then More. A long press anywhere on
- * it opens the "Customize tab bar" sheet (and swallows the tap that follows).
+ * Mobile bottom tab bar: the user's tabs with the quick-add + in the middle,
+ * then More. A long press anywhere else on it opens the "Customize tab bar"
+ * sheet (and swallows the tap that follows).
  */
 function TabBar() {
   const { tabs } = useNavLayout()
   const customize = useNavCustomizer()
+  // The + sits in the middle of the tabs plus More.
+  const addAt = Math.ceil((tabs.length + 1) / 2)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const start = useRef<{ x: number; y: number } | null>(null)
   const pressed = useRef(false)
@@ -82,6 +103,7 @@ function TabBar() {
 
   function onPointerDown(e: PointerEvent) {
     if (!customize || e.button !== 0) return
+    if ((e.target as Element).closest('[data-add-tab]')) return
     pressed.current = false
     start.current = { x: e.clientX, y: e.clientY }
     timer.current = setTimeout(() => {
@@ -114,9 +136,13 @@ function TabBar() {
           e.stopPropagation()
         }
       }}
-      className="fixed inset-x-0 bottom-0 z-20 flex select-none [-webkit-touch-callout:none] print:hidden border-t border-[var(--color-line)] bg-[var(--color-surface)] px-1 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1 lg:hidden"
+      className="fixed inset-x-0 bottom-0 z-20 flex items-start select-none [-webkit-touch-callout:none] print:hidden border-t border-[var(--color-line)] bg-[var(--color-surface)] px-1 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-1 lg:hidden"
     >
-      {tabs.map((path) => (
+      {tabs.slice(0, addAt).map((path) => (
+        <TabLink key={path} {...navItem(path)} />
+      ))}
+      <AddTab />
+      {tabs.slice(addAt).map((path) => (
         <TabLink key={path} {...navItem(path)} />
       ))}
       <TabLink to="/more" label={t('More')} icon={MoreHorizontal} />
@@ -214,10 +240,10 @@ export function AppShell() {
               </Suspense>
             </ErrorBoundary>
           </main>
-        </QuickAddProvider>
 
-        {/* Mobile bottom tab bar */}
-        <TabBar />
+          {/* Mobile bottom tab bar (inside the provider for its + button) */}
+          <TabBar />
+        </QuickAddProvider>
       </div>
     </NavCustomizerProvider>
   )

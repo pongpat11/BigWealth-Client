@@ -56,9 +56,12 @@ export function navItem(path: string): NavItem {
   return item
 }
 
-/** Slots in the tab bar before the fixed "More" tab. */
+/**
+ * Slots in the tab bar besides the quick-add button in its middle and the
+ * fixed "More" tab at its end.
+ */
 export const MIN_TABS = 2
-export const MAX_TABS = 4
+export const MAX_TABS = 3
 
 export interface NavLayout {
   /** Paths in the tab bar, in order (More always follows). */
@@ -67,11 +70,11 @@ export interface NavLayout {
   more: string[]
 }
 
+const DEFAULT_TABS = ['/', '/transactions', '/portfolio']
+
 export const DEFAULT_LAYOUT: NavLayout = {
-  tabs: ['/', '/transactions', '/portfolio', '/budgets'],
-  more: NAV_ITEMS.map((i) => i.to).filter(
-    (p) => !['/', '/transactions', '/portfolio', '/budgets'].includes(p),
-  ),
+  tabs: DEFAULT_TABS,
+  more: NAV_ITEMS.map((i) => i.to).filter((p) => !DEFAULT_TABS.includes(p)),
 }
 
 /**

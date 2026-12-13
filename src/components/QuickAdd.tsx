@@ -688,7 +688,8 @@ export function useQuickAdd(): (() => void) | null {
 }
 
 /**
- * Owns the quick-add flow for the app: the floating + button (every screen),
+ * Owns the quick-add flow for the app: the floating + button (desktop; the
+ * tab bar has its own on a phone),
  * the sheet, and a toast with Undo for the entry just saved. Screens open it
  * with `useQuickAdd()`. A screen that listens with `useTransactionChanges`
  * updates itself in place; otherwise `onChange` runs so the screen can reload.
@@ -733,17 +734,16 @@ export function QuickAddProvider({
   return (
     <QuickAddContext.Provider value={openSheet}>
       {children}
-      {/* Lifts above its toast (they share the bottom-right corner) so the
+      {/* Desktop only: on a phone the + sits in the middle of the tab bar.
+          Lifts above its toast (they share the bottom-right corner) so the
           next entry can start straight away. */}
       <button
         type="button"
         aria-label={t('Quick add')}
         onClick={openSheet}
         className={cn(
-          'fixed right-4 z-30 flex print:hidden size-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg transition-[bottom,transform] hover:bg-brand-700 active:scale-95 lg:right-8',
-          toast
-            ? 'bottom-[calc(8.5rem+env(safe-area-inset-bottom))] lg:bottom-24'
-            : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] lg:bottom-8',
+          'fixed right-8 z-30 hidden print:hidden size-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg transition-[bottom,transform] hover:bg-brand-700 active:scale-95 lg:flex',
+          toast ? 'bottom-24' : 'bottom-8',
         )}
       >
         <Plus size={26} aria-hidden />
